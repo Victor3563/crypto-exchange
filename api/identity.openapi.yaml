@@ -1,0 +1,886 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "identity",
+    "version": "3.0.0",
+    "description": "Сервис на Go регистрирует клиентов, проверяет документы и подтверждает вход. Второй фактор — одноразовый код из приложения-аутентификатора. Проверка пароля вместе с этим кодом используется для двухфакторного входа (MFA). Для каждого сервиса выдаёт отдельное краткосрочное разрешение с подписью Ed25519. Хеши паролей, зашифрованный секрет второго фактора и документы хранятся в разрешённом регионе клиента. Другие сервисы проверяют подпись у себя. После 503, 504 или обрыва соединения чтение можно повторить. Команду повторяют с прежними данными и ключом Idempotency-Key. После 429 нужно дождаться Retry-After, если он указан; иначе сделать паузу перед повтором."
+  },
+  "servers": [
+    {
+      "url": "https://identity.exchange.example"
+    }
+  ],
+  "security": [
+    {
+      "SignedCredential": []
+    }
+  ],
+  "paths": {
+    "/v1/identity/commands": {
+      "post": {
+        "operationId": "identityCommand",
+        "x-scenarios": [
+          "S1",
+          "S3",
+          "S5"
+        ],
+        "description": "При регистрации, входе и обновлении сессии сервис проверяет переданные учётные данные. Если второй фактор ещё не настроен, после регистрации или входа по паролю клиент получает только bootstrap_token. Он действует до 300 секунд, принимается только сервисом identity и даёт единственное право mfa:enroll. Торговые права, билет подписки и токен обновления на этом шаге не выдаются.\n\nПри первой настройке configureMfa(begin) сохраняет зашифрованный секрет и возвращает ссылку для подключения приложения-аутентификатора, а confirm проверяет одноразовый код из этого приложения и включает второй фактор. Повтор begin с тем же ключом возвращает ту же ссылку. Повтор confirm не меняет результат первого подтверждения. Затем клиент входит с паролем и кодом. Для замены действующего второго фактора, создания или отзыва ключа API нужны право identity:manage и подтверждение действующим фактором. Если клиент потерял доступ к приложению, восстановить доступ можно вручную. Для authorizeWithdrawal нужны право withdraw и второй фактор.\n\nРегиональный провайдер выдаёт document_ref и проверяет документы в регионе клиента. Клиент может торговать и выводить средства после успешной проверки. Клиент передаёт свой открытый ключ Ed25519. Региональный сервис подписывает разрешение для конкретного сервиса, прав и IP. Другие сервисы проверяют подпись у себя. Отзыв прекращает выдачу новых разрешений. Блокировки торгового счёта применяет ядро.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          },
+          {
+            "name": "X-Preauth-Session",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Для register и login клиент передаёт случайный UUID и сохраняет его при повторе запроса. Для refresh используется семейство сессии из проверенного refresh-токена. Это определяет область действия ключа повтора и не подтверждает права доступа."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Результат команды, состояние аккаунта и выданные разрешения.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "account_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "pending_kyc",
+                        "active",
+                        "blocked",
+                        "mfa_pending",
+                        "mfa_enabled",
+                        "key_created",
+                        "key_revoked",
+                        "withdrawal_authorized"
+                      ]
+                    },
+                    "refresh_token": {
+                      "type": "string"
+                    },
+                    "feed_token": {
+                      "type": "string"
+                    },
+                    "expires_in": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "key_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "mfa_enrollment_uri": {
+                      "type": "string"
+                    },
+                    "signedAuthorizationContext": {
+                      "$ref": "#/components/schemas/SignedAuthorizationContext"
+                    },
+                    "region": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    },
+                    "access_tokens": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "trading": {
+                          "type": "string"
+                        },
+                        "read_api": {
+                          "type": "string"
+                        },
+                        "wallet": {
+                          "type": "string"
+                        },
+                        "identity": {
+                          "type": "string"
+                        }
+                      },
+                      "description": "Каждый токен предназначен одному сервису и даёт только разрешённые для него права. Отсутствие токена означает отсутствие доступа к этому сервису."
+                    },
+                    "api_credentials": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "trading": {
+                          "type": "string"
+                        },
+                        "read_api": {
+                          "type": "string"
+                        },
+                        "wallet": {
+                          "type": "string"
+                        },
+                        "identity": {
+                          "type": "string"
+                        }
+                      },
+                      "description": "Каждый токен предназначен одному сервису и даёт только разрешённые для него права. Отсутствие токена означает отсутствие доступа к этому сервису."
+                    },
+                    "bootstrap_token": {
+                      "type": "string",
+                      "description": "Временное разрешение только для первой настройки второго фактора, сроком до 300 секунд. Одновременно с обычными токенами доступа не выдаётся."
+                    }
+                  },
+                  "required": [
+                    "account_id",
+                    "status",
+                    "region"
+                  ],
+                  "description": "После входа с настроенным вторым фактором или обновления сессии возвращаются разрешения для сервисов и билет подписки. Если фактор ещё не настроен, регистрация и вход выдают только временное разрешение для первой настройки и статус mfa_pending. На шаге begin возвращается ссылка для настройки приложения-аутентификатора, на шаге confirm — статус mfa_enabled без торговых разрешений. При создании ключа API возвращаются подписанные разрешения с назначением, правами, ограничениями IP и открытым ключом клиента. Закрытый ключ сервер не получает. Билет подписки действует до 60 секунд при подключении, установленное соединение — до 12 часов."
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          },
+          "504": {
+            "$ref": "#/components/responses/Error504"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "register"
+                        ]
+                      },
+                      "email": {
+                        "type": "string",
+                        "format": "email"
+                      },
+                      "password": {
+                        "type": "string",
+                        "minLength": 12,
+                        "maxLength": 256,
+                        "format": "password"
+                      },
+                      "country": {
+                        "type": "string",
+                        "pattern": "^[A-Z]{2}$"
+                      },
+                      "document_ref": {
+                        "type": "string",
+                        "maxLength": 2048
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "email",
+                      "password",
+                      "country",
+                      "document_ref"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "login"
+                        ]
+                      },
+                      "email": {
+                        "type": "string",
+                        "format": "email"
+                      },
+                      "password": {
+                        "type": "string",
+                        "format": "password"
+                      },
+                      "mfa_proof": {
+                        "type": "string",
+                        "maxLength": 2048
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "email",
+                      "password"
+                    ],
+                    "description": "Если второй фактор включён, поле mfa_proof обязательно. Если он ещё не настроен, проверка пароля выдаёт только временное разрешение для первой настройки, без обычного доступа."
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "refresh"
+                        ]
+                      },
+                      "refresh_token": {
+                        "type": "string",
+                        "maxLength": 4096
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "refresh_token"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "configureMfa"
+                        ]
+                      },
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "begin",
+                          "confirm"
+                        ]
+                      },
+                      "mfa_proof": {
+                        "type": "string",
+                        "maxLength": 2048
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "action"
+                    ],
+                    "description": "При первой настройке begin принимает временное разрешение без существующего второго фактора. На шаге confirm обязателен код нового фактора. Изменение уже включённого фактора требует полного разрешения и подтверждения действующим фактором; сервер также проверяет версию."
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "createApiKey"
+                        ]
+                      },
+                      "public_key": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_-]{43}$"
+                      },
+                      "scopes": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "read",
+                            "trade",
+                            "withdraw"
+                          ]
+                        },
+                        "uniqueItems": true,
+                        "maxItems": 3,
+                        "minItems": 1
+                      },
+                      "allowed_cidrs": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "minItems": 1,
+                        "maxItems": 20
+                      },
+                      "mfa_proof": {
+                        "type": "string",
+                        "maxLength": 2048
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "public_key",
+                      "scopes",
+                      "allowed_cidrs",
+                      "mfa_proof"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "revokeApiKey"
+                        ]
+                      },
+                      "key_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "mfa_proof": {
+                        "type": "string",
+                        "maxLength": 2048
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "key_id",
+                      "mfa_proof"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "authorizeWithdrawal"
+                        ]
+                      },
+                      "client_idempotency_key_hash": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$"
+                      },
+                      "economic_intent": {
+                        "$ref": "#/components/schemas/EconomicWithdrawalIntent"
+                      },
+                      "mfa_proof": {
+                        "type": "string",
+                        "maxLength": 2048
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "client_idempotency_key_hash",
+                      "economic_intent",
+                      "mfa_proof"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "SignedCredential": []
+          }
+        ],
+        "x-auth-by-kind": {
+          "register": "public credentials; creates limited bootstrap session",
+          "login": "password + existing MFA; if MFA is absent only bootstrap session",
+          "refresh": "refresh token; API also proves cnf_public_key",
+          "configureMfa.begin": "bootstrap mfa:enroll OR full identity:manage with existing MFA",
+          "configureMfa.confirm": "bootstrap mfa:enroll + new OTP OR full identity:manage with existing/new OTP",
+          "createApiKey": "identity:manage + existing MFA",
+          "revokeApiKey": "identity:manage + existing MFA",
+          "authorizeWithdrawal": "withdraw + existing MFA"
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "SignedCredential": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "Ed25519 JWT",
+        "description": "JWT подписан Ed25519. Запросы по ключу API подписываются по [правилам клиентской подписи](external-contracts.md#client-request-signature). Для этого интерфейса требуется aud=identity. Разрешённые права: identity:manage, withdraw.",
+        "x-claims-schema": {
+          "oneOf": [
+            {
+              "$ref": "#/components/schemas/AccessClaims"
+            },
+            {
+              "$ref": "#/components/schemas/BootstrapClaims"
+            }
+          ]
+        }
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "retryable": {
+            "type": "boolean"
+          },
+          "retry_after_ms": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "request_id",
+          "retryable"
+        ]
+      },
+      "EconomicWithdrawalIntent": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "createWithdrawal"
+            ]
+          },
+          "network": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "asset": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "amount": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+          },
+          "address": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "memo": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "whitelist_entry_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "kind",
+          "network",
+          "asset",
+          "amount",
+          "address",
+          "whitelist_entry_id"
+        ],
+        "description": "Реквизиты вывода для подписанного подтверждения. Перед хешированием отсутствующий memo заменяется пустой строкой. Сумма записывается без ведущих нулей и нулей в конце дробной части; ноль записывается как 0. Разделитель — точка, дробная часть содержит не больше 18 знаков. Используется JSON в UTF-8 с ключами по алфавиту, без пробелов; строки кодируются по RFC 8259. SHA-256 считается только от полей этого объекта, без комиссии, подтверждения второго фактора, подписей и HTTP-заголовков."
+      },
+      "SignedAuthorizationContext": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "assertion_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "actor_account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "client_operation_id": {
+            "type": "string",
+            "enum": [
+              "submitWalletCommand"
+            ]
+          },
+          "client_idempotency_key_hash": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "economic_intent_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "policy_version": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          },
+          "issued_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "key_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "jws": {
+            "type": "string",
+            "maxLength": 8192
+          }
+        },
+        "required": [
+          "assertion_id",
+          "actor_account_id",
+          "client_operation_id",
+          "client_idempotency_key_hash",
+          "economic_intent_sha256",
+          "policy_version",
+          "issued_at",
+          "expires_at",
+          "key_id",
+          "jws"
+        ],
+        "description": "После проверки одноразового кода сервис входа выдаёт разрешение на вывод. Оно связано с подтверждёнными реквизитами, подписано Ed25519 и действует не больше 30 секунд. Поле jws содержит подпись остальных полей объекта; сервер проверяет её закреплённым ключом выдающей стороны. Перед резервированием проверяются счёт, исходный ключ, реквизиты вывода, действующие правила, разрешённый адрес, суточный лимит и блокировка. Номер разрешения атомарно связывается с переводом, поэтому повтор допустим только для того же перевода. Одноразовый код и значение поля jws в финансовый журнал не записываются."
+      },
+      "AccessClaims": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "iss": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "sub": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "aud": {
+            "type": "string",
+            "enum": [
+              "identity"
+            ]
+          },
+          "iat": {
+            "type": "integer"
+          },
+          "exp": {
+            "type": "integer"
+          },
+          "jti": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "identity:manage",
+                "withdraw"
+              ]
+            },
+            "uniqueItems": true
+          },
+          "allowed_cidrs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20
+          },
+          "kyc_country": {
+            "type": "string",
+            "pattern": "^[A-Z]{2}$"
+          },
+          "kyc_status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "verified",
+              "review",
+              "rejected"
+            ]
+          },
+          "policy_version": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          },
+          "cnf_public_key": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          },
+          "amr": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "password",
+                "otp",
+                "api_key"
+              ]
+            },
+            "uniqueItems": true
+          },
+          "auth_time": {
+            "type": "integer"
+          },
+          "credential_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "iss",
+          "sub",
+          "aud",
+          "iat",
+          "exp",
+          "jti",
+          "scopes",
+          "allowed_cidrs",
+          "kyc_country",
+          "kyc_status",
+          "policy_version",
+          "amr",
+          "auth_time"
+        ],
+        "description": "JWT с подписью региональной выдающей стороны действует не больше 300 секунд и предназначен только для сервиса входа. Сервер проверяет подпись, срок действия, права, ограничения IP и статус проверки документов, когда он требуется. Открытые ключи выдающей стороны задаются в настройках."
+      },
+      "BootstrapClaims": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "iss": {
+            "type": "string"
+          },
+          "sub": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "aud": {
+            "type": "string",
+            "enum": [
+              "identity"
+            ]
+          },
+          "iat": {
+            "type": "integer"
+          },
+          "exp": {
+            "type": "integer"
+          },
+          "jti": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "mfa:enroll"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 1
+          }
+        },
+        "required": [
+          "iss",
+          "sub",
+          "aud",
+          "iat",
+          "exp",
+          "jti",
+          "scopes"
+        ],
+        "description": "Подписанное Ed25519 разрешение для первой настройки второго фактора. Действует не больше 300 секунд с момента выпуска и принимается только до включения фактора, на шагах begin и confirm своего аккаунта."
+      }
+    },
+    "responses": {
+      "Error400": {
+        "description": "INVALID_ARGUMENT: неверный формат запроса, диапазон, шаг или курсор.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error401": {
+        "description": "UNAUTHENTICATED: подпись, токен или второй фактор не прошли проверку",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error403": {
+        "description": "FORBIDDEN: нет нужных прав, нарушены ограничения страны или IP, не пройдена проверка личности либо счёт заблокирован.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error404": {
+        "description": "NOT_FOUND: объект не найден или недоступен этому аккаунту.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error409": {
+        "description": "CONFLICT: ключ связан с другим запросом либо изменилась версия или состояние объекта.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error422": {
+        "description": "BUSINESS_RULE: запрос не соответствует правилам операции.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error429": {
+        "description": "RATE_LIMITED: превышена допустимая частота запросов.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error503": {
+        "description": "UNAVAILABLE: сервис временно недоступен.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error504": {
+        "description": "DEADLINE_EXCEEDED: истекло время ожидания ответа; команда могла выполниться.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    },
+    "parameters": {
+      "XTimestamp": {
+        "name": "X-Timestamp",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "description": "Обязателен при доступе по ключу API."
+      },
+      "XNonce": {
+        "name": "X-Nonce",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "description": "Обязателен для ключа API."
+      },
+      "XSignature": {
+        "name": "X-Signature",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{86}$"
+        },
+        "description": "Обязателен для ключа API."
+      },
+      "IdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "description": "Ключ действует в пределах аккаунта и операции. Сервер атомарно сохраняет хеш содержимого и результат. Повтор с прежним содержимым возвращает сохранённый результат; другое содержимое даёт 409. До входа область ключа определяется адресом почты и X-Preauth-Session; для refresh — семейством сессии. Учётные данные и второй фактор, когда он требуется, проверяются и при повторе."
+      }
+    }
+  }
+}

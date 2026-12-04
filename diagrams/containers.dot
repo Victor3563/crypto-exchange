@@ -1,0 +1,39 @@
+digraph Exchange {
+graph [rankdir=LR,fontname="Arial",fontsize=13,nodesep=.23,ranksep=.6,pad=.15,labelloc=t,bgcolor="white",outputorder=edgesfirst];
+node [fontname="Arial",fontsize=12,margin="0.13,0.07"];
+edge [fontname="Arial",fontsize=10,color="#617487",fontcolor="#344a5c",arrowsize=.68];
+"clients" [shape=ellipse,style=filled,fillcolor="#fff3d4",color="#ae8832",label="Клиенты\nТрейдеры, подписчики, операторы",ordering=out];
+subgraph cluster_system {label="Криптобиржа"; color="#b4c5d0"; style=rounded; "trading" [shape=box,style="filled,rounded",fillcolor="#e8f2f8",color="#457193",label="Торговое ядро (trading, Go)  ·  M\nЗаявки и расчёты по сделкам"];
+"wallet" [shape=box,style="filled,rounded",fillcolor="#e8f2f8",color="#457193",label="Кошелёк (wallet, Go)  ·  M\nПополнение и вывод средств"];
+"feed" [shape=box,style="filled,rounded",fillcolor="#e8f2f8",color="#457193",label="Рыночные данные (feed, Go)  ·  M\nСтакан и рассылка по WebSocket"];
+"read-api" [shape=box,style="filled,rounded",fillcolor="#e8f2f8",color="#457193",label="Портфель и история (read-api, Go)  ·  M\nБалансы, заявки, сделки и графики"];
+"identity" [shape=box,style="filled,rounded",fillcolor="#e8f2f8",color="#457193",label="Вход и проверка личности (identity, Go)  ·  M\nПрава доступа и проверка документов"];
+"postgres" [shape=cylinder,style=filled,fillcolor="#eaf3ea",color="#598360",label="Базы данных (PostgreSQL)  ·  M\nТорги, история и личные данные"];
+"archive" [shape=cylinder,style=filled,fillcolor="#eaf3ea",color="#598360",label="Архив (S3 Object Lock)  ·  M\nИстория, аудит, документы и копии"]; }
+subgraph cluster_external {label="Внешние системы"; color="#b4c5d0"; style=rounded; "blockchain" [shape=box,style="filled,rounded",fillcolor="#f5f6f7",color="#a3aab3",label="Блокчейн-сети  ·  JSON-RPC"];
+"aml" [shape=box,style="filled,rounded",fillcolor="#f5f6f7",color="#a3aab3",label="Проверка адресов  ·  HTTPS"];
+"hsm" [shape=box,style="filled,rounded",fillcolor="#f5f6f7",color="#a3aab3",label="Модуль подписи  ·  PKCS#11"];
+"kyc" [shape=box,style="filled,rounded",fillcolor="#f5f6f7",color="#a3aab3",label="Проверка документов  ·  HTTPS"];
+"notify" [shape=box,style="filled,rounded",fillcolor="#f5f6f7",color="#a3aab3",label="Уведомления  ·  HTTPS"]; }
+"clients" -> "trading" [label="1. Заявки\n1a, 1b"];
+"clients" -> "feed" [label="2. Рыночные данные\n2a, 2b, 2c, 2d",dir=both];
+"trading" -> "postgres" [label="3. Журнал операций\n3a, 3b, 3c, 3d\n3e, 3f, 3g"];
+"feed" -> "postgres" [label="4. События\n4a, 4b"];
+"wallet" -> "blockchain" [label="5. Переводы в сети\n5a, 5b, 5c"];
+"wallet" -> "aml" [label="6"];
+"wallet" -> "hsm" [label="7"];
+"identity" -> "kyc" [label="8"];
+"identity" -> "notify" [label="9"];
+"read-api" -> "archive" [label="10. История\n10a, 10b"];
+"postgres" -> "archive" [label="11. Резервные копии\n11a, 11b, 11c"];
+"clients" -> "read-api" [label="12. Портфель и история\n12a, 12b, 12c"];
+"clients" -> "wallet" [label="13. Переводы\n13a, 13b"];
+"clients" -> "identity" [label="14. Вход"];
+"read-api" -> "postgres" [label="15. Данные для чтения\n15a, 15b, 15c, 15d\n15e, 15f"];
+"wallet" -> "postgres" [label="16. Статус переводов"];
+"identity" -> "postgres" [label="17. Учётные записи"];
+"wallet" -> "trading" [label="18. Расчёт по переводу\n18a, 18b, 18c",constraint=false,color="#98603b",fontcolor="#814a26"];
+"wallet" -> "notify" [label="19"];
+"identity" -> "archive" [label="20. Проверки клиентов"];
+"trading" -> "archive" [label="21. Аудит"];
+}

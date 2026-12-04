@@ -1,0 +1,587 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "feed",
+    "version": "3.0.0",
+    "description": "Сервис на Go раздаёт снимки стакана и обновления по WebSocket. Из PostgreSQL читает публичный снимок и разрешённые для рассылки события FeedEvent. Подпись токена проверяет локально при подключении. После 503, 504 или обрыва соединения getSnapshot можно повторить. Повтор openStream создаёт новое соединение, поэтому прежнее нужно закрыть. После 429 нужно дождаться Retry-After, если он указан; иначе сделать паузу перед повтором."
+  },
+  "servers": [
+    {
+      "url": "https://feed.exchange.example"
+    }
+  ],
+  "security": [
+    {
+      "SignedCredential": []
+    }
+  ],
+  "paths": {
+    "/v1/market/snapshot": {
+      "get": {
+        "operationId": "getSnapshot",
+        "x-scenarios": [
+          "S2"
+        ],
+        "description": "Сервис отдаёт из памяти согласованный снимок стакана и номер последнего обновления. По умолчанию возвращает весь стакан. Параметр depth ограничивает ответ до 100 уровней с каждой стороны. При запуске сервис восстанавливает публичный снимок и проигрывает последующие события. Клиентский запрос не обращается к БД. Неготовый или отставший сервер отвечает 503. Клиент накапливает изменения во время запроса и применяет только сообщения новее полученного снимка.",
+        "parameters": [
+          {
+            "name": "pair",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Z0-9][A-Z0-9_-]{0,127}$"
+            }
+          },
+          {
+            "name": "depth",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            },
+            "description": "Если параметр не указан, возвращается полный стакан. Если указан, ответ содержит не более 100 уровней с каждой стороны."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Согласованный стакан, последние сделки и сводка по паре.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "book": {
+                      "$ref": "#/components/schemas/Book"
+                    },
+                    "recent_trades": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Trade"
+                      },
+                      "maxItems": 100
+                    },
+                    "ticker": {
+                      "$ref": "#/components/schemas/Ticker"
+                    }
+                  },
+                  "required": [
+                    "book",
+                    "recent_trades",
+                    "ticker"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          },
+          "504": {
+            "$ref": "#/components/responses/Error504"
+          }
+        },
+        "security": []
+      }
+    },
+    "/v1/market/stream": {
+      "get": {
+        "operationId": "openStream",
+        "x-scenarios": [
+          "S1",
+          "S2",
+          "S3",
+          "S5"
+        ],
+        "description": "Открытые каналы доступны без регистрации. Для канала счёта нужен подписанный билет для feed с правом feed:account и номером счёта клиента в sub. Билет действует 60 секунд. Клиент должен подключиться до истечения этого срока. Клиент передаёт его в заголовке Sec-WebSocket-Protocol в виде bearer.<token>. Сервер локально проверяет подпись, а при доступе по ключу API ещё и владение ключом, соответствующим cnf_public_key.\n\nС одним билетом можно открыть несколько соединений. При переподключении клиент закрывает прежнее соединение. Соединение действует до 12 часов даже после истечения билета. Затем сервер закрывает его с кодом 4401, клиент получает новый билет через identityCommand. При отзыве доступа сессия закрывается с кодом 4403.\n\nЕсли в нумерации есть пропуск, история сообщений уже недоступна или буфер переполнен, сервер отправляет resnapshot_required и закрывает соединение с кодом 1013. Для стакана, сделок и сводки клиент заново вызывает getSnapshot. Для счёта открывает подписку, накапливает сообщения и запрашивает все страницы getAccount с последней увиденной версией и expected_epoch. Для каждой позиции применяет только сообщения новее версии её страницы и заменяет список открытых заявок. Затем продолжает с наибольшего обработанного global_sequence и проверяет порядок номеров счёта. Если страницы не удалось согласовать или буфер снова переполнен, загрузку нужно повторить. Рыночный снимок содержит только открытые данные.",
+        "parameters": [
+          {
+            "name": "channels",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^((book|trades|ticker):[A-Z0-9][A-Z0-9_-]{0,127}|account)$"
+              },
+              "minItems": 1,
+              "maxItems": 20
+            }
+          },
+          {
+            "name": "resume_token",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 4096
+            },
+            "description": "Подписанный курсор предыдущего соединения связывает каналы, аккаунт, эпоху и обработанные номера. Если история недоступна или курсор не подходит, сервер отправляет resnapshot_required и закрывает соединение с кодом 1013. Клиент восстанавливает состояние и подключается заново."
+          },
+          {
+            "$ref": "#/components/parameters/SecWebSocketProtocol"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          }
+        ],
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          },
+          "504": {
+            "$ref": "#/components/responses/Error504"
+          },
+          "101": {
+            "description": "WebSocket; MarketFrame по streams.asyncapi.yaml"
+          }
+        },
+        "security": [
+          {},
+          {
+            "FeedTicket": []
+          }
+        ],
+        "x-auth-by-channel": {
+          "book:*": "public",
+          "trades:*": "public",
+          "ticker:*": "public",
+          "account": "FeedTicket aud=feed scope=feed:account sub=own account; API also X-Signature"
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "SignedCredential": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "Ed25519 JWT",
+        "description": "JWT подписан Ed25519. Запросы по ключу API подписываются по [правилам клиентской подписи](external-contracts.md#client-request-signature). Открытые каналы доступны без подписи; для личного канала нужен билет FeedTicket.",
+        "x-claims-schema": {
+          "$ref": "#/components/schemas/FeedClaims"
+        }
+      },
+      "FeedTicket": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "Sec-WebSocket-Protocol",
+        "description": "На открытые каналы можно подписаться без токена. Для личного канала account клиент передаёт подписанный токен (билет) в заголовке Sec-WebSocket-Protocol как подпротокол bearer.<signed feed_token>. Передавать билет через Authorization или в URL нельзя."
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "retryable": {
+            "type": "boolean"
+          },
+          "retry_after_ms": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "request_id",
+          "retryable"
+        ]
+      },
+      "Trade": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "trade_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "pair": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Z0-9][A-Z0-9_-]{0,127}$",
+            "description": "Идентификатор торговой пары, например BTC-USDT. В интерфейсе пара может отображаться как BTC/USDT."
+          },
+          "price": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+          },
+          "quantity": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+          },
+          "executed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sequence": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          }
+        },
+        "required": [
+          "trade_id",
+          "pair",
+          "price",
+          "quantity",
+          "executed_at",
+          "sequence"
+        ]
+      },
+      "Level": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "price": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+          },
+          "quantity": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+          }
+        },
+        "required": [
+          "price",
+          "quantity"
+        ]
+      },
+      "Book": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "pair": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Z0-9][A-Z0-9_-]{0,127}$",
+            "description": "Идентификатор торговой пары, например BTC-USDT. В интерфейсе пара может отображаться как BTC/USDT."
+          },
+          "sequence": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "bids": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Level"
+            }
+          },
+          "asks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Level"
+            }
+          }
+        },
+        "required": [
+          "pair",
+          "sequence",
+          "as_of",
+          "bids",
+          "asks"
+        ]
+      },
+      "Ticker": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "last_price": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+          },
+          "change_24h": {
+            "type": "string",
+            "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+          },
+          "volume_24h": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+          }
+        },
+        "required": [
+          "last_price",
+          "change_24h",
+          "volume_24h"
+        ]
+      },
+      "FeedClaims": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "iss": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "sub": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "aud": {
+            "type": "string",
+            "enum": [
+              "feed"
+            ]
+          },
+          "iat": {
+            "type": "integer"
+          },
+          "exp": {
+            "type": "integer"
+          },
+          "jti": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "feed:account"
+              ]
+            }
+          },
+          "allowed_cidrs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20
+          },
+          "policy_version": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          },
+          "cnf_public_key": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          },
+          "credential_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "iss",
+          "sub",
+          "aud",
+          "iat",
+          "exp",
+          "jti",
+          "scopes",
+          "allowed_cidrs",
+          "policy_version"
+        ],
+        "description": "Билет действует 60 секунд с момента выпуска. Он содержит обезличенный номер счёта и права подписки. При доступе по ключу API обязательны идентификатор разрешения credential_id и открытый ключ клиента cnf_public_key. При открытии соединения сервер проверяет подпись и права. Открытая сессия действует до 12 часов. Событие access_revoked или отзыв указанного ключа закрывает её с кодом 4403. Если уведомление об отзыве не дошло, действует общий предел 12 часов. Новый билет по отозванному ключу не выдаётся. Повторное подключение по действительному билету возможно."
+      }
+    },
+    "responses": {
+      "Error400": {
+        "description": "INVALID_ARGUMENT: неверный формат запроса, диапазон, шаг или курсор.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error401": {
+        "description": "UNAUTHENTICATED: подпись, токен или второй фактор не прошли проверку",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error403": {
+        "description": "FORBIDDEN: нет нужных прав, нарушены ограничения страны или IP, не пройдена проверка личности либо счёт заблокирован.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error404": {
+        "description": "NOT_FOUND: объект не найден или недоступен этому аккаунту.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error409": {
+        "description": "CONFLICT: ключ связан с другим запросом либо изменилась версия или состояние объекта.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error422": {
+        "description": "BUSINESS_RULE: запрос не соответствует правилам операции.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error429": {
+        "description": "RATE_LIMITED: превышена допустимая частота запросов.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error503": {
+        "description": "UNAVAILABLE: сервис временно недоступен.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error504": {
+        "description": "DEADLINE_EXCEEDED: истекло время ожидания ответа; команда могла выполниться.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    },
+    "parameters": {
+      "SecWebSocketProtocol": {
+        "name": "Sec-WebSocket-Protocol",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "maxLength": 12288
+        },
+        "description": "Для личного канала передаётся bearer.<JWT>. Значение заголовка не попадает в журнал."
+      },
+      "XTimestamp": {
+        "name": "X-Timestamp",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "description": "Обязателен при доступе по ключу API."
+      },
+      "XNonce": {
+        "name": "X-Nonce",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "description": "Обязателен для ключа API."
+      },
+      "XSignature": {
+        "name": "X-Signature",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{86}$"
+        },
+        "description": "Обязателен для ключа API."
+      }
+    }
+  }
+}

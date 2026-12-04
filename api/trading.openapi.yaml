@@ -1,0 +1,1621 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "trading",
+    "version": "3.0.0",
+    "description": "Торговое ядро на Go ведёт стаканы и остатки на счетах. Клиенты подают заявки, операторы управляют торгами, а кошелёк запрашивает зачисление, резерв или списание. В обычном режиме ядро работает в Токио. Ответ клиенту приходит, когда изменения сохранены в двух зонах и применены к стакану и счетам. После 503, 504 или обрыва соединения чтение можно повторить. Команду повторяют с прежними данными и ключом Idempotency-Key. После 429 нужно дождаться Retry-After, если он указан; иначе сделать паузу перед повтором."
+  },
+  "servers": [
+    {
+      "url": "https://trading.exchange.example"
+    }
+  ],
+  "security": [
+    {
+      "SignedCredential": []
+    }
+  ],
+  "paths": {
+    "/v1/trading/commands": {
+      "post": {
+        "operationId": "submitTradingCommand",
+        "x-scenarios": [
+          "S1"
+        ],
+        "description": "Требуется право trade. Ядро проверяет права, лимиты и остаток, затем рассчитывает результат в памяти. До изменения стакана оно проверяет, что результат вместе с исполнениями и комиссиями помещается в одну транзакцию. Если одиночная заявка превышает лимит обработки, ядро возвращает отказ без частичного изменения счетов. Действующий ведущий одной транзакцией сохраняет результат, ключ повтора и события для рассылки. После записи в двух зонах ядро применяет результат в памяти и отвечает клиенту.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TradingIdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Результат торговой команды с номером операции.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          },
+          "504": {
+            "$ref": "#/components/responses/Error504"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "place"
+                        ]
+                      },
+                      "client_order_id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                      },
+                      "pair": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128,
+                        "pattern": "^[A-Z0-9][A-Z0-9_-]{0,127}$",
+                        "description": "Идентификатор торговой пары, например BTC-USDT. В интерфейсе пара может отображаться как BTC/USDT."
+                      },
+                      "side": {
+                        "type": "string",
+                        "enum": [
+                          "buy",
+                          "sell"
+                        ]
+                      },
+                      "order_type": {
+                        "type": "string",
+                        "enum": [
+                          "limit",
+                          "market",
+                          "stop_limit"
+                        ]
+                      },
+                      "quantity": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+                      },
+                      "price": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+                      },
+                      "stop_price": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+                      },
+                      "time_in_force": {
+                        "type": "string",
+                        "enum": [
+                          "GTC",
+                          "IOC",
+                          "FOK"
+                        ]
+                      },
+                      "post_only": {
+                        "type": "boolean",
+                        "default": false
+                      },
+                      "max_quote_amount": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "client_order_id",
+                      "pair",
+                      "side",
+                      "order_type",
+                      "quantity",
+                      "time_in_force"
+                    ],
+                    "description": "Для limit обязателен price, для stop_limit — price и stop_price. При рыночной покупке нужен max_quote_amount. post_only несовместим с market, IOC и FOK. Сервер проверяет шаг цены, шаг и пределы объёма, стоимость, комиссию, частоту запросов и доступный остаток. При одинаковой цене сначала исполняется заявка, подтверждённая раньше. При попытке самосделки входящая заявка отменяется. client_order_id — UUIDv7 строчными буквами; возраст не больше семи суток, допустимое опережение времени до 30 секунд. Иначе сервер отвечает 400 CLIENT_ORDER_ID_EXPIRED_OR_FUTURE без исполнения. В этом окне повтор с прежним номером и тем же содержимым возвращает исходную заявку; другое содержимое даёт 409. Новый HTTP-ключ не позволяет создать заявку со старым client_order_id."
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "cancel"
+                        ]
+                      },
+                      "order_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "order_id"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "cancel_all"
+                        ]
+                      },
+                      "pair": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128,
+                        "pattern": "^[A-Z0-9][A-Z0-9_-]{0,127}$",
+                        "description": "Идентификатор торговой пары, например BTC-USDT. В интерфейсе пара может отображаться как BTC/USDT."
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ],
+                    "description": "Если pair не указан, команда отменяет все открытые заявки счёта. Если указан, отменяются только заявки этой пары. Все изменения остатков и статусов записываются атомарно. При создании и замене заявки ядро проверяет, что последующая отмена всех заявок счёта уложится в [лимит обработки](../docs/2-architecture.md#1-как-устроена-биржа). Если места для такой отмены не хватает, новая или заменяющая заявка отклоняется до изменения стакана. Крупную отмену ядро пишет отдельным пакетом. При исчерпании лимита по счёту отмена уже принятых заявок доступна."
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "replace"
+                        ]
+                      },
+                      "order_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "expected_sequence": {
+                        "type": "string",
+                        "pattern": "^[0-9]+$"
+                      },
+                      "quantity": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+                      },
+                      "price": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "order_id",
+                      "expected_sequence",
+                      "quantity"
+                    ],
+                    "description": "Замена выполняется атомарно. Изменение цены или увеличение объёма отправляет заявку в конец очереди. Уменьшение остатка без изменения цены сохраняет её место."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/commands": {
+      "post": {
+        "operationId": "applyAdminCommand",
+        "x-scenarios": [
+          "S1",
+          "S3",
+          "S5"
+        ],
+        "description": "Оператору нужны право operator и токен, подтверждающий вход с одноразовым кодом. Ядро записывает в журнал изменения торговых правил, блокировки, лимиты и решения по выводу средств. Поэтому каждое действие можно проверить. Торговый ключ клиента не даёт прав оператора. По связи 18c кошелёк запрашивает решение через getWithdrawalDecision.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Результат команды оператора.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          },
+          "504": {
+            "$ref": "#/components/responses/Error504"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "upsert_pair",
+                      "delete_pair",
+                      "halt_pair",
+                      "resume_pair",
+                      "halt_all",
+                      "resume_all",
+                      "block_account",
+                      "approve_withdrawal",
+                      "reject_withdrawal",
+                      "set_withdrawal_allowlist",
+                      "set_daily_withdrawal_cap"
+                    ]
+                  },
+                  "pair": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "^[A-Z0-9][A-Z0-9_-]{0,127}$",
+                    "description": "Идентификатор торговой пары, например BTC-USDT. В интерфейсе пара может отображаться как BTC/USDT."
+                  },
+                  "account_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "transfer_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "reason_code": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "tick_size": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+                  },
+                  "lot_size": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+                  },
+                  "min_notional": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+                  },
+                  "max_notional": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+                  },
+                  "maker_fee_rate": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+                  },
+                  "taker_fee_rate": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+                  },
+                  "network": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "asset": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "address": {
+                    "type": "string",
+                    "maxLength": 256
+                  },
+                  "whitelist_entry_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "daily_withdrawal_cap": {
+                    "type": "string",
+                    "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+                  },
+                  "policy_version": {
+                    "type": "string",
+                    "pattern": "^[0-9]+$"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "reason_code"
+                ],
+                "description": "Для оператора необходим вход с паролем и одноразовым кодом из приложения-аутентификатора. Для upsert_pair нужны шаг цены, размер и комиссии. Удалить пару с открытыми заявками нельзя. Торги можно остановить и возобновить по паре или по всей бирже. Для блокировки счёта нужен account_id, для решения по выводу нужен transfer_id. Проверки адресов и лимитов действуют и после решения оператора. При изменении правил ядро увеличивает policy_version. В аудит попадает только reason_code без комментария и персональных данных."
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/wallet-postings": {
+      "post": {
+        "operationId": "postWalletPosting",
+        "x-scenarios": [
+          "S5"
+        ],
+        "description": "Внутренний вызов кошелька по mTLS с токеном и правом wallet:postings. По 18a ядро зачисляет пополнение, резервирует средства, снимает резерв до подписи или завершает списание. По 18b сохраняет подписанную транзакцию. Все записи проходят через того же ведущего, что и заявки. При отказе проверки или оператора кошелёк явно запрашивает снятие резерва (ReleaseWithdrawal). После записи подписи WaitReplica отдельно проверяет, что событие с данным event_id сохранено в другом регионе. Пока подтверждения нет, кошелёк ждёт. При повторе он использует прежние байты, а действующий ведущий проверяет копию заново. На время ожидания ядро освобождает блокировку записи.",
+        "security": [
+          {
+            "WalletWorkload": []
+          }
+        ],
+        "x-mutual-tls": {
+          "peer": "spiffe://exchange/wallet",
+          "required": true
+        },
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "description": "Ключ связывает номер перевода и этап. Для кошелька и вида операции постоянно хранятся хеш исходного запроса и его результат. Попытка изменить содержание при том же ключе даёт 409. При повторе CommitSignedWithdrawal ядро снова проверяет сохранность региональной копии."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/CreditDepositPosting"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ReserveWithdrawalPosting"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CommitSignedWithdrawalPosting"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SettleWithdrawalPosting"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ReleaseWithdrawalPosting"
+                  }
+                ],
+                "discriminator": {
+                  "propertyName": "kind",
+                  "mapping": {
+                    "CreditDeposit": "#/components/schemas/CreditDepositPosting",
+                    "ReserveWithdrawal": "#/components/schemas/ReserveWithdrawalPosting",
+                    "CommitSignedWithdrawal": "#/components/schemas/CommitSignedWithdrawalPosting",
+                    "SettleWithdrawal": "#/components/schemas/SettleWithdrawalPosting",
+                    "ReleaseWithdrawal": "#/components/schemas/ReleaseWithdrawalPosting"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          },
+          "504": {
+            "$ref": "#/components/responses/Error504"
+          },
+          "200": {
+            "description": "Изменение счёта применено. Для CommitSignedWithdrawal также подтверждена сохранность записи в отдельном регионе.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WalletPostingResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/internal/wallet-postings/{transfer_id}/decision": {
+      "get": {
+        "operationId": "getWithdrawalDecision",
+        "x-scenarios": [
+          "S5"
+        ],
+        "description": "По связи 18c кошелёк читает у торгового ядра решение ручной проверки, записанное командой applyAdminCommand. Нужны служебное право wallet:decision и соединение mTLS. Чтение идемпотентно и не меняет решение. В обычном потоке таких запросов нет (0/0); запросы для исключительных случаев и очереди ограничены 10 запросами/с. Ответ 404 или истечение времени ожидания не дают права создать другой перевод: кошелёк оставляет вывод в ожидании. Для решения approved проверяются срок действия и текущая версия правил.",
+        "security": [
+          {
+            "WalletWorkload": []
+          }
+        ],
+        "x-mutual-tls": {
+          "peer": "spiffe://exchange/wallet",
+          "required": true
+        },
+        "parameters": [
+          {
+            "name": "transfer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          },
+          "504": {
+            "$ref": "#/components/responses/Error504"
+          },
+          "200": {
+            "description": "Последнее подтверждённое решение оператора",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WithdrawalDecision"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "SignedCredential": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "Ed25519 JWT",
+        "description": "JWT подписан Ed25519. Запросы по ключу API подписываются по [правилам клиентской подписи](external-contracts.md#client-request-signature). Для этого интерфейса требуется aud=trading. Разрешённые права: trade, operator.",
+        "x-claims-schema": {
+          "$ref": "#/components/schemas/AccessClaims"
+        }
+      },
+      "WalletWorkload": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "Ed25519 workload JWT",
+        "description": "Вызов доступен только кошельку с идентификатором spiffe://exchange/wallet по mTLS и с JWT wallet, который проверяется локально. Через публичный интерфейс пути /internal/ недоступны.",
+        "x-claims-schema": {
+          "$ref": "#/components/schemas/WalletWorkloadClaims"
+        }
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "retryable": {
+            "type": "boolean"
+          },
+          "retry_after_ms": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "request_id",
+          "retryable"
+        ]
+      },
+      "Order": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "client_order_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          },
+          "pair": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Z0-9][A-Z0-9_-]{0,127}$",
+            "description": "Идентификатор торговой пары, например BTC-USDT. В интерфейсе пара может отображаться как BTC/USDT."
+          },
+          "side": {
+            "type": "string",
+            "enum": [
+              "buy",
+              "sell"
+            ]
+          },
+          "order_type": {
+            "type": "string",
+            "enum": [
+              "limit",
+              "market",
+              "stop_limit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "new",
+              "partially_filled",
+              "filled",
+              "cancelled",
+              "rejected"
+            ]
+          },
+          "price": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+          },
+          "quantity": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+          },
+          "filled_quantity": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+          },
+          "sequence": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          }
+        },
+        "required": [
+          "order_id",
+          "client_order_id",
+          "pair",
+          "side",
+          "order_type",
+          "status",
+          "quantity",
+          "filled_quantity",
+          "sequence"
+        ]
+      },
+      "CommandResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "command_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "accepted",
+              "rejected",
+              "applied",
+              "pending_review"
+            ]
+          },
+          "sequence": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          },
+          "order": {
+            "$ref": "#/components/schemas/Order"
+          },
+          "transfer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "replayed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "command_id",
+          "status",
+          "sequence",
+          "replayed"
+        ]
+      },
+      "SignedAuthorizationContext": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "assertion_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "actor_account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "client_operation_id": {
+            "type": "string",
+            "enum": [
+              "submitWalletCommand"
+            ]
+          },
+          "client_idempotency_key_hash": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "economic_intent_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "policy_version": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          },
+          "issued_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "key_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "jws": {
+            "type": "string",
+            "maxLength": 8192
+          }
+        },
+        "required": [
+          "assertion_id",
+          "actor_account_id",
+          "client_operation_id",
+          "client_idempotency_key_hash",
+          "economic_intent_sha256",
+          "policy_version",
+          "issued_at",
+          "expires_at",
+          "key_id",
+          "jws"
+        ],
+        "description": "После проверки одноразового кода сервис входа выдаёт разрешение на вывод. Оно связано с подтверждёнными реквизитами, подписано Ed25519 и действует не больше 30 секунд. Поле jws содержит подпись остальных полей объекта; сервер проверяет её закреплённым ключом выдающей стороны. Перед резервированием проверяются счёт, исходный ключ, реквизиты вывода, действующие правила, разрешённый адрес, суточный лимит и блокировка. Номер разрешения атомарно связывается с переводом, поэтому повтор допустим только для того же перевода. Одноразовый код и значение поля jws в финансовый журнал не записываются."
+      },
+      "AccessClaims": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "iss": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "sub": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "aud": {
+            "type": "string",
+            "enum": [
+              "trading"
+            ]
+          },
+          "iat": {
+            "type": "integer"
+          },
+          "exp": {
+            "type": "integer"
+          },
+          "jti": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "trade",
+                "operator"
+              ]
+            },
+            "uniqueItems": true
+          },
+          "allowed_cidrs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20
+          },
+          "kyc_country": {
+            "type": "string",
+            "pattern": "^[A-Z]{2}$"
+          },
+          "kyc_status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "verified",
+              "review",
+              "rejected"
+            ]
+          },
+          "policy_version": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          },
+          "cnf_public_key": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          },
+          "amr": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "password",
+                "otp",
+                "api_key"
+              ]
+            },
+            "uniqueItems": true
+          },
+          "auth_time": {
+            "type": "integer"
+          },
+          "credential_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "iss",
+          "sub",
+          "aud",
+          "iat",
+          "exp",
+          "jti",
+          "scopes",
+          "allowed_cidrs",
+          "kyc_country",
+          "kyc_status",
+          "policy_version",
+          "amr",
+          "auth_time"
+        ],
+        "description": "JWT с подписью региональной выдающей стороны действует не больше 300 секунд и предназначен только для торгового ядра. Сервер проверяет подпись, срок действия, права, ограничения IP и статус проверки документов, когда он требуется. Открытые ключи выдающей стороны задаются в настройках. Для оператора обязательны отметка otp в amr и время подтверждения auth_time не старше 300 секунд."
+      },
+      "CreditDepositPosting": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "CreditDeposit"
+            ]
+          },
+          "transfer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "network": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "asset": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "amount": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+          },
+          "tx_hash": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "output_index": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "block_hash": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "confirmations": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "required_confirmations": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "kind",
+          "transfer_id",
+          "account_id",
+          "network",
+          "asset",
+          "amount",
+          "tx_hash",
+          "output_index",
+          "block_hash",
+          "confirmations",
+          "required_confirmations"
+        ],
+        "description": "Пополнение определяется сетью, хешем транзакции и номером выхода. Кошелёк проверяет подтверждения и принадлежность адреса, а ядро сверяет требуемый порог сети и атомарно зачисляет сумму. Повтор возвращает прежний результат без нового зачисления."
+      },
+      "ReserveWithdrawalPosting": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "ReserveWithdrawal"
+            ]
+          },
+          "transfer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "network": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "asset": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "amount": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+          },
+          "fee": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+          },
+          "address": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "whitelist_entry_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "signedAuthorizationContext": {
+            "$ref": "#/components/schemas/SignedAuthorizationContext"
+          },
+          "client_idempotency_key_hash": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "client_request_digest": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "client_actor_account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "client_operation_id": {
+            "type": "string",
+            "enum": [
+              "submitWalletCommand"
+            ]
+          },
+          "memo": {
+            "type": "string",
+            "maxLength": 128,
+            "default": "",
+            "description": "Метка из подтверждённых реквизитов вывода. Пустая строка означает, что клиент не указал метку."
+          }
+        },
+        "required": [
+          "kind",
+          "transfer_id",
+          "account_id",
+          "network",
+          "asset",
+          "amount",
+          "fee",
+          "address",
+          "whitelist_entry_id",
+          "signedAuthorizationContext",
+          "client_idempotency_key_hash",
+          "client_request_digest",
+          "client_actor_account_id",
+          "client_operation_id",
+          "memo"
+        ],
+        "description": "Резервируется сумма вывода вместе с комиссией. Ядро проверяет подписанное подтверждение из сервиса входа, счёт, исходный ключ, действующие правила, блокировку, разрешённый адрес и суточный лимит. Хеш заново вычисляется по канонической форме реквизитов EconomicWithdrawalIntent из спецификации сервиса входа и сравнивается с подписанным подтверждением. Комиссия и само подтверждение в этот хеш не входят. Номер подтверждения атомарно закрепляется за переводом. Повтор не резервирует деньги второй раз."
+      },
+      "CommitSignedWithdrawalPosting": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "CommitSignedWithdrawal"
+            ]
+          },
+          "transfer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "network": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "unsigned_digest": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "signed_bytes": {
+            "type": "string",
+            "format": "byte"
+          },
+          "tx_hash": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "nonce_or_utxo_set": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "minItems": 1
+          },
+          "client_idempotency_key_hash": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "client_request_digest": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "client_actor_account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "client_operation_id": {
+            "type": "string",
+            "enum": [
+              "submitWalletCommand"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "transfer_id",
+          "account_id",
+          "network",
+          "unsigned_digest",
+          "signed_bytes",
+          "tx_hash",
+          "nonce_or_utxo_set",
+          "client_idempotency_key_hash",
+          "client_request_digest",
+          "client_actor_account_id",
+          "client_operation_id"
+        ],
+        "description": "Связывает подписанные байты, их хеш, идентификатор сетевой транзакции и nonce или входы UTXO с исходным ключом клиента. Ядро проверяет действующий резерв и правила для адреса. После записи ведущий получает текущую позицию журнала БД. Для ответа 200 отдельная региональная копия должна сохранить журнал на диске как минимум до этой позиции. Если ожидание закончилось ошибкой 503 или 504, отправка денег остаётся на паузе. При повторе действующий ведущий находит прежнее событие и заново проверяет копию. Событие может относиться к предыдущей эпохе. Ядро проверяет права ведущего и копию в текущей эпохе."
+      },
+      "SettleWithdrawalPosting": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "SettleWithdrawal"
+            ]
+          },
+          "transfer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tx_hash": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "actual_fee": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+          }
+        },
+        "required": [
+          "kind",
+          "transfer_id",
+          "account_id",
+          "tx_hash",
+          "actual_fee"
+        ],
+        "description": "После проверки сети завершает прежний резерв по тому же tx_hash, учитывает actual_fee и освобождает остаток. Повтор не списывает сумму второй раз. Если комиссия превышает резерв, автоматическое завершение не выполняется: операция направляется на сверку."
+      },
+      "ReleaseWithdrawalPosting": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "ReleaseWithdrawal"
+            ]
+          },
+          "transfer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason_code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "kind",
+          "transfer_id",
+          "account_id",
+          "reason_code"
+        ],
+        "description": "Освободить резерв можно до подписи перевода. После CommitSignedWithdrawal или при неизвестном результате отправки перевод остаётся на сверке. Автоматически освобождать резерв нельзя."
+      },
+      "WalletPostingResult": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "CreditDeposit",
+                  "ReserveWithdrawal",
+                  "SettleWithdrawal",
+                  "ReleaseWithdrawal"
+                ]
+              },
+              "transfer_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "command_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "applied"
+                ]
+              },
+              "sequence": {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              },
+              "fence_epoch": {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              },
+              "replayed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "kind",
+              "transfer_id",
+              "command_id",
+              "status",
+              "sequence",
+              "fence_epoch",
+              "replayed"
+            ]
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "CommitSignedWithdrawal"
+                ]
+              },
+              "transfer_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "command_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "applied"
+                ]
+              },
+              "sequence": {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              },
+              "fence_epoch": {
+                "type": "string",
+                "pattern": "^[0-9]+$"
+              },
+              "replayed": {
+                "type": "boolean"
+              },
+              "signed_commit_lsn": {
+                "type": "string",
+                "pattern": "^[0-9A-F]+/[0-9A-F]+$"
+              },
+              "tx_hash": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "replica_flush_lsn": {
+                "type": "string",
+                "pattern": "^[0-9A-F]+/[0-9A-F]+$"
+              },
+              "replica_verified_epoch": {
+                "type": "string",
+                "pattern": "^[0-9]+$",
+                "description": "Эпоха, в которой проверена региональная копия. Поле fence_epoch относится к исходной подписанной записи."
+              },
+              "replica_region": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "description": "Регион, в котором подтверждено сохранение отдельной надёжной копии. Он отличается от активного региона. В обычном режиме это singapore."
+              }
+            },
+            "required": [
+              "kind",
+              "transfer_id",
+              "command_id",
+              "status",
+              "sequence",
+              "fence_epoch",
+              "replayed",
+              "signed_commit_lsn",
+              "replica_flush_lsn",
+              "tx_hash",
+              "replica_verified_epoch",
+              "replica_region"
+            ],
+            "description": "Поле signed_commit_lsn указывает, до какой позиции журнал должен сохраниться в другом регионе. Для успешного ответа replica_flush_lsn должна достичь этой позиции. Ядро проверяет систему, историю, сертификат и текущую эпоху. Обычно отвечает Сингапур. Если Сингапур сам стал ведущим, требуется копия в другом регионе. Поле fence_epoch относится к исходному событию, replica_verified_epoch к текущей проверке."
+          }
+        ]
+      },
+      "WithdrawalDecision": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "transfer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "approved",
+              "pending_review",
+              "rejected"
+            ]
+          },
+          "sequence": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          },
+          "policy_version": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          },
+          "fence_epoch": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "approval_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "transfer_id",
+          "decision",
+          "sequence",
+          "policy_version",
+          "fence_epoch",
+          "expires_at"
+        ],
+        "description": "Ядро возвращает сохранённое решение оператора. Перед записью подписанного вывода заново проверяет версию правил, адрес получателя, допуск и лимиты."
+      },
+      "WalletWorkloadClaims": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "iss": {
+            "type": "string",
+            "enum": [
+              "workload:wallet"
+            ]
+          },
+          "sub": {
+            "type": "string",
+            "enum": [
+              "wallet"
+            ]
+          },
+          "aud": {
+            "type": "string",
+            "enum": [
+              "trading"
+            ]
+          },
+          "iat": {
+            "type": "integer"
+          },
+          "exp": {
+            "type": "integer"
+          },
+          "jti": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "wallet:postings",
+                "wallet:decision"
+              ]
+            },
+            "uniqueItems": true
+          }
+        },
+        "required": [
+          "iss",
+          "sub",
+          "aud",
+          "iat",
+          "exp",
+          "jti",
+          "scopes"
+        ],
+        "description": "Внутренний JWT с подписью Ed25519 действует до 60 с. Его подписывает кошелёк своим служебным ключом, а торговое ядро проверяет подпись локально закреплённым открытым ключом. Также обязателен mTLS с идентификатором spiffe://exchange/wallet. Пользовательский JWT не даёт этих прав. Служебные ключи задаются в настройках; обращаться к identity для каждой проводки не нужно."
+      }
+    },
+    "responses": {
+      "Error400": {
+        "description": "INVALID_ARGUMENT: неверный формат запроса, диапазон, шаг или курсор.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error401": {
+        "description": "UNAUTHENTICATED: подпись, токен или второй фактор не прошли проверку",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error403": {
+        "description": "FORBIDDEN: нет нужных прав, нарушены ограничения страны или IP, не пройдена проверка личности либо счёт заблокирован.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error404": {
+        "description": "NOT_FOUND: объект не найден или недоступен этому аккаунту.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error409": {
+        "description": "CONFLICT: ключ связан с другим запросом либо изменилась версия или состояние объекта.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error422": {
+        "description": "BUSINESS_RULE: запрос не соответствует правилам операции.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error429": {
+        "description": "RATE_LIMITED: превышена допустимая частота запросов.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error503": {
+        "description": "UNAVAILABLE: сервис временно недоступен.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error504": {
+        "description": "DEADLINE_EXCEEDED: истекло время ожидания ответа; команда могла выполниться.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    },
+    "parameters": {
+      "TradingIdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "description": "Ключ торговой команды записывается как UUIDv7 строчными буквами. Сервер принимает ключ не старше семи суток и не более чем на 30 секунд впереди серверного времени. Просроченный, преждевременный или некорректный ключ сервер отклоняет без исполнения с кодом 400 IDEMPOTENCY_KEY_EXPIRED_OR_FUTURE. Для повтора с тем же содержанием возвращает результат из журнала. При другом содержании отвечает 409. Для расчёта хеша используется UUID, записанный строчными буквами. При создании заявки сервер отдельно проверяет возраст и уникальность client_order_id. Старую заявку GTC можно отменить или изменить с новым ключом команды. Привязка ключа вывода к transfer_id сохраняется постоянно.",
+        "x-key-profile": "trading7d"
+      },
+      "XTimestamp": {
+        "name": "X-Timestamp",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "description": "Обязателен при доступе по ключу API."
+      },
+      "XNonce": {
+        "name": "X-Nonce",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "description": "Обязателен для ключа API."
+      },
+      "XSignature": {
+        "name": "X-Signature",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{86}$"
+        },
+        "description": "Обязателен для ключа API."
+      },
+      "IdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "description": "Ключ действует в пределах аккаунта и операции. Сервер атомарно сохраняет хеш содержимого и результат. Повтор с прежним содержимым возвращает сохранённый результат; другое содержимое даёт 409. Ключ и результат финансовой операции сохраняются вместе с аудитом."
+      }
+    }
+  }
+}
