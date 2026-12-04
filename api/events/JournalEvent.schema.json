@@ -1,0 +1,893 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://exchange.example/schemas/JournalEvent.schema.json",
+  "title": "JournalEvent",
+  "$comment": "x-scenarios: S1,S3,S5",
+  "description": "Полную запись в формате JSONB читают торговое ядро и его резерв. Одна команда занимает одну запись. В ней хранятся изменения счетов, результат, ключ повтора и данные для рассылки. Действующий ведущий узел назначает global_sequence в той же транзакции. При выводе запись связывает подпись перевода с ключом клиента. Перед отправкой нужно подтвердить сохранение этой записи в отдельном регионе через WaitReplica (в штатном режиме это Сингапур). Ожидание не удерживает блокировку торгового ядра. Сервис портфеля получает ProjectionEvent, а рассылка получает FeedEvent.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "event_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "global_sequence": {
+      "type": "string",
+      "pattern": "^[0-9]+$"
+    },
+    "fence_epoch": {
+      "type": "string",
+      "pattern": "^[0-9]+$"
+    },
+    "committed_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "actor_account_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "command_scope": {
+      "type": "string",
+      "enum": [
+        "trading",
+        "admin",
+        "wallet"
+      ]
+    },
+    "idempotency_key_hash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "request_digest": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "command_kind": {
+      "type": "string"
+    },
+    "command_payload": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "place"
+              ]
+            },
+            "client_order_id": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            },
+            "pair": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Z0-9][A-Z0-9_-]{0,127}$",
+              "description": "Идентификатор торговой пары, например BTC-USDT. В интерфейсе пара может отображаться как BTC/USDT."
+            },
+            "side": {
+              "type": "string",
+              "enum": [
+                "buy",
+                "sell"
+              ]
+            },
+            "order_type": {
+              "type": "string",
+              "enum": [
+                "limit",
+                "market",
+                "stop_limit"
+              ]
+            },
+            "quantity": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+            },
+            "price": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+            },
+            "stop_price": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+            },
+            "time_in_force": {
+              "type": "string",
+              "enum": [
+                "GTC",
+                "IOC",
+                "FOK"
+              ]
+            },
+            "post_only": {
+              "type": "boolean",
+              "default": false
+            },
+            "max_quote_amount": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+            }
+          },
+          "required": [
+            "kind",
+            "client_order_id",
+            "pair",
+            "side",
+            "order_type",
+            "quantity",
+            "time_in_force"
+          ],
+          "description": "Для limit обязателен price, для stop_limit — price и stop_price. При рыночной покупке нужен max_quote_amount. post_only несовместим с market, IOC и FOK. Сервер проверяет шаг цены, шаг и пределы объёма, стоимость, комиссию, частоту запросов и доступный остаток. При одинаковой цене сначала исполняется заявка, подтверждённая раньше. При попытке самосделки входящая заявка отменяется. client_order_id — UUIDv7 строчными буквами; возраст не больше семи суток, допустимое опережение времени до 30 секунд. Иначе сервер отвечает 400 CLIENT_ORDER_ID_EXPIRED_OR_FUTURE без исполнения. В этом окне повтор с прежним номером и тем же содержимым возвращает исходную заявку; другое содержимое даёт 409. Новый HTTP-ключ не позволяет создать заявку со старым client_order_id."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "cancel"
+              ]
+            },
+            "order_id": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "required": [
+            "kind",
+            "order_id"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "cancel_all"
+              ]
+            },
+            "pair": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Z0-9][A-Z0-9_-]{0,127}$",
+              "description": "Идентификатор торговой пары, например BTC-USDT. В интерфейсе пара может отображаться как BTC/USDT."
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "description": "Если pair не указан, команда атомарно отменяет все заявки счёта. Если указан, отменяются все заявки этой пары. Резерв освобождается в той же команде."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "replace"
+              ]
+            },
+            "order_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "expected_sequence": {
+              "type": "string",
+              "pattern": "^[0-9]+$"
+            },
+            "quantity": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+            },
+            "price": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+            }
+          },
+          "required": [
+            "kind",
+            "order_id",
+            "expected_sequence",
+            "quantity"
+          ],
+          "description": "Замена выполняется атомарно. Изменение цены или увеличение объёма отправляет заявку в конец очереди. Уменьшение остатка без изменения цены сохраняет её место."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "upsert_pair",
+                "delete_pair",
+                "halt_pair",
+                "resume_pair",
+                "halt_all",
+                "resume_all",
+                "block_account",
+                "approve_withdrawal",
+                "reject_withdrawal",
+                "set_withdrawal_allowlist",
+                "set_daily_withdrawal_cap"
+              ]
+            },
+            "pair": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Z0-9][A-Z0-9_-]{0,127}$",
+              "description": "Идентификатор торговой пары, например BTC-USDT. В интерфейсе пара может отображаться как BTC/USDT."
+            },
+            "account_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "transfer_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "reason_code": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "tick_size": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+            },
+            "lot_size": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+            },
+            "min_notional": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+            },
+            "max_notional": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+            },
+            "maker_fee_rate": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+            },
+            "taker_fee_rate": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+            },
+            "network": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "asset": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "address": {
+              "type": "string",
+              "maxLength": 256
+            },
+            "whitelist_entry_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "daily_withdrawal_cap": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+            },
+            "policy_version": {
+              "type": "string",
+              "pattern": "^[0-9]+$"
+            }
+          },
+          "required": [
+            "kind",
+            "reason_code"
+          ],
+          "description": "Для оператора необходим вход с паролем и одноразовым кодом из приложения-аутентификатора. Для upsert_pair нужны шаг цены, размер и комиссии. Удалить пару с открытыми заявками нельзя. Торги можно остановить и возобновить по паре или по всей бирже. Для блокировки счёта нужен account_id, для решения по выводу нужен transfer_id. Проверки адресов и лимитов действуют и после решения оператора. При изменении правил ядро увеличивает policy_version. В аудит попадает только reason_code без комментария и персональных данных."
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "ReserveWithdrawal",
+                "CommitSignedWithdrawal",
+                "SettleWithdrawal",
+                "CreditDeposit",
+                "ReleaseWithdrawal"
+              ]
+            },
+            "transfer_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "account_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "network": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "asset": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "amount": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+            },
+            "fee": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+            },
+            "address": {
+              "type": "string",
+              "maxLength": 256
+            },
+            "tx_hash": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "output_index": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "authorization_assertion_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "authorization_policy_version": {
+              "type": "string",
+              "pattern": "^[0-9]+$"
+            },
+            "authorization_economic_digest": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "authorization_key_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "unsigned_digest": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "signed_bytes": {
+              "type": "string",
+              "contentEncoding": "base64"
+            },
+            "nonce_or_utxo_set": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              }
+            },
+            "client_idempotency_key_hash": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "client_request_digest": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "client_actor_account_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "client_operation_id": {
+              "type": "string",
+              "enum": [
+                "submitWalletCommand"
+              ]
+            },
+            "memo": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          "required": [
+            "kind",
+            "transfer_id",
+            "account_id"
+          ],
+          "description": "Подтверждённая команда кошелька. Для резерва сохраняются сеть, актив, сумма, комиссия, адрес и результат проверки разрешения. Для пополнения нужны хеш транзакции и номер выхода. Окончательное списание ссылается на прежний резерв и хеш. Для подписанного вывода сохраняются подписанные данные и исходная привязка ключа клиента. Токены, пароли и документы в журнал не записываются. При резервировании проверяются все реквизиты вывода, включая memo. Если метка не задана, используется пустая строка."
+        }
+      ]
+    },
+    "orders": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "client_order_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          },
+          "pair": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Z0-9][A-Z0-9_-]{0,127}$",
+            "description": "Идентификатор торговой пары, например BTC-USDT. В интерфейсе пара может отображаться как BTC/USDT."
+          },
+          "side": {
+            "type": "string",
+            "enum": [
+              "buy",
+              "sell"
+            ]
+          },
+          "order_type": {
+            "type": "string",
+            "enum": [
+              "limit",
+              "market",
+              "stop_limit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "new",
+              "partially_filled",
+              "filled",
+              "cancelled",
+              "rejected"
+            ]
+          },
+          "price": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+          },
+          "quantity": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+          },
+          "filled_quantity": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+          },
+          "sequence": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          },
+          "account_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "order_id",
+          "client_order_id",
+          "pair",
+          "side",
+          "order_type",
+          "status",
+          "quantity",
+          "filled_quantity",
+          "sequence",
+          "account_id"
+        ]
+      }
+    },
+    "fills": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "trade_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "pair": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Z0-9][A-Z0-9_-]{0,127}$",
+            "description": "Идентификатор торговой пары, например BTC-USDT. В интерфейсе пара может отображаться как BTC/USDT."
+          },
+          "price": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+          },
+          "quantity": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+          },
+          "executed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sequence": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          },
+          "maker_account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "taker_account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "maker_fee": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+          },
+          "taker_fee": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+          },
+          "fee_asset": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "trade_id",
+          "pair",
+          "price",
+          "quantity",
+          "executed_at",
+          "sequence",
+          "maker_account_id",
+          "taker_account_id",
+          "maker_fee",
+          "taker_fee",
+          "fee_asset"
+        ]
+      }
+    },
+    "balances": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "balances": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Balance"
+            }
+          }
+        },
+        "required": [
+          "account_id",
+          "balances"
+        ]
+      }
+    },
+    "ledger_entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "entry_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "transaction_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "asset": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "bucket": {
+            "type": "string",
+            "enum": [
+              "available",
+              "reserved_orders",
+              "reserved_withdrawals",
+              "fee_revenue",
+              "external_settlement"
+            ]
+          },
+          "delta": {
+            "type": "string",
+            "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+          }
+        },
+        "required": [
+          "entry_id",
+          "transaction_id",
+          "account_id",
+          "asset",
+          "bucket",
+          "delta"
+        ]
+      }
+    },
+    "result": {
+      "$ref": "#/$defs/CommandResult"
+    },
+    "signed_withdrawal": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "transfer_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "network": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "unsigned_digest": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "signed_bytes": {
+          "type": "string",
+          "contentEncoding": "base64"
+        },
+        "tx_hash": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "nonce_or_utxo_set": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "minItems": 1
+        },
+        "client_idempotency_key_hash": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "client_request_digest": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "client_actor_account_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "client_operation_id": {
+          "type": "string",
+          "enum": [
+            "submitWalletCommand"
+          ]
+        }
+      },
+      "required": [
+        "transfer_id",
+        "network",
+        "unsigned_digest",
+        "signed_bytes",
+        "tx_hash",
+        "nonce_or_utxo_set",
+        "client_idempotency_key_hash",
+        "client_request_digest",
+        "client_actor_account_id",
+        "client_operation_id"
+      ]
+    }
+  },
+  "required": [
+    "schema_version",
+    "event_id",
+    "global_sequence",
+    "fence_epoch",
+    "committed_at",
+    "actor_account_id",
+    "command_scope",
+    "idempotency_key_hash",
+    "request_digest",
+    "command_kind",
+    "command_payload",
+    "orders",
+    "fills",
+    "balances",
+    "ledger_entries",
+    "result"
+  ],
+  "$defs": {
+    "Balance": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "asset": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "total": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+        },
+        "available": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+        },
+        "reserved_orders": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+        },
+        "reserved_withdrawals": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+        }
+      },
+      "required": [
+        "asset",
+        "total",
+        "available",
+        "reserved_orders",
+        "reserved_withdrawals"
+      ]
+    },
+    "Order": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "order_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "client_order_id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "pair": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Z0-9][A-Z0-9_-]{0,127}$",
+          "description": "Идентификатор торговой пары, например BTC-USDT. В интерфейсе пара может отображаться как BTC/USDT."
+        },
+        "side": {
+          "type": "string",
+          "enum": [
+            "buy",
+            "sell"
+          ]
+        },
+        "order_type": {
+          "type": "string",
+          "enum": [
+            "limit",
+            "market",
+            "stop_limit"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "new",
+            "partially_filled",
+            "filled",
+            "cancelled",
+            "rejected"
+          ]
+        },
+        "price": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+        },
+        "quantity": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+        },
+        "filled_quantity": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+        },
+        "sequence": {
+          "type": "string",
+          "pattern": "^[0-9]+$"
+        }
+      },
+      "required": [
+        "order_id",
+        "client_order_id",
+        "pair",
+        "side",
+        "order_type",
+        "status",
+        "quantity",
+        "filled_quantity",
+        "sequence"
+      ]
+    },
+    "CommandResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "command_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "accepted",
+            "rejected",
+            "applied",
+            "pending_review"
+          ]
+        },
+        "sequence": {
+          "type": "string",
+          "pattern": "^[0-9]+$"
+        },
+        "order": {
+          "$ref": "#/$defs/Order"
+        },
+        "transfer_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "replayed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "command_id",
+        "status",
+        "sequence",
+        "replayed"
+      ]
+    }
+  }
+}

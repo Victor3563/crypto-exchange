@@ -1,0 +1,975 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "read-api",
+    "version": "3.0.0",
+    "description": "Сервис на Go читает остатки, статусы, сделки и графики из подготовленных таблиц PostgreSQL и страниц архива. Доступа к полным финансовым записям, подписям переводов, персональным данным и второму фактору у него нет. При чтении портфеля QueryPortfolio проверяет минимальную требуемую версию. После 503, 504 или обрыва соединения чтение можно повторить. Команду повторяют с прежними данными и ключом Idempotency-Key. После 429 нужно дождаться Retry-After, если он указан; иначе сделать паузу перед повтором."
+  },
+  "servers": [
+    {
+      "url": "https://read-api.exchange.example"
+    }
+  ],
+  "security": [
+    {
+      "SignedCredential": []
+    }
+  ],
+  "paths": {
+    "/v1/accounts/me": {
+      "get": {
+        "operationId": "getAccount",
+        "x-scenarios": [
+          "S3"
+        ],
+        "description": "Нужны право read и токен для read-api. QueryPortfolio читает баланс, открытые заявки и номер версии из одного снимка БД. Клиент передаёт в min_sequence больший из двух номеров: своей последней подтверждённой команды и последнего успешного чтения. БД ждёт эту версию до 200 мс. На весь вызов БД отведено 220 мс. При отставании сервис отвечает 503 PROJECTION_BEHIND. Каждая страница показывает согласованное состояние на момент чтения. Метка продолжения связывает владельца, фильтры, last_order_id и минимальную версию. В expected_epoch клиент передаёт эпоху из предыдущего ответа. Если после сбоя финансовая история изменилась, сервис отвечает 409 HISTORY_EPOCH_CHANGED. После сверки утраченных команд и восстановления портфеля клиент начинает новую сессию чтения. Для фиксированного среза истории используется queryHistory.",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "portfolio",
+                "orders",
+                "all"
+              ]
+            }
+          },
+          {
+            "name": "min_sequence",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]+$"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 4096
+            },
+            "description": "Подписанный курсор, связанный со счётом и фильтрами. Содержит последний order_id и минимальную версию."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 100
+            }
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          },
+          {
+            "name": "expected_epoch",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9]+$"
+            },
+            "description": "Значение fence_epoch из предыдущего успешного ответа. При смене эпохи нужно заново синхронизировать состояние; автоматически сбрасывать min_sequence нельзя."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Страница остатков и открытых заявок с версией состояния.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "account_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "sequence": {
+                      "type": "string",
+                      "pattern": "^[0-9]+$"
+                    },
+                    "balances": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Balance"
+                      }
+                    },
+                    "orders": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Order"
+                      },
+                      "maxItems": 1000
+                    },
+                    "next_cursor": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "fence_epoch": {
+                      "type": "string",
+                      "pattern": "^[0-9]+$"
+                    }
+                  },
+                  "required": [
+                    "account_id",
+                    "sequence",
+                    "balances",
+                    "orders",
+                    "next_cursor",
+                    "fence_epoch"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          },
+          "504": {
+            "$ref": "#/components/responses/Error504"
+          }
+        }
+      }
+    },
+    "/v1/history": {
+      "get": {
+        "operationId": "queryHistory",
+        "x-scenarios": [
+          "S4"
+        ],
+        "description": "Свечи и сделки по паре публичны. Для личных сделок, заявок и выгрузки нужны право read и токен для read-api. Сервис определяет счёт по проверенному токену. Сервис читает недавние записи из БД. Для старой страницы каталог указывает версию архивного файла и диапазон байтов.\n\nКогда сервис выдаёт первую страницу, он фиксирует номер последней операции и эпоху истории. Подписанная метка продолжения связывает их с владельцем, фильтрами и позицией. Для следующей страницы БД сверяет эпоху в том же снимке, из которого читает данные или ссылку на архив. Если история сменилась, сервис отвечает 409 HISTORY_EPOCH_CHANGED. Клиент запрашивает историю заново. Архивная страница читается из закреплённой версии файла. Запрос, который выбрал страницу до переключения, может завершиться по прежнему снимку. Следующий запрос заново проверяет эпоху.\n\nЗа один запрос можно охватить до 30 дней и получить до 1 000 строк. По умолчанию выдаются закрытые свечи. С параметром include_current=true сервис обновляет текущую свечу на момент чтения каждой страницы и по-прежнему проверяет эпоху. Правила одинаковы для JSON и CSV.",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "candles",
+                "trades",
+                "my_trades",
+                "my_orders",
+                "export"
+              ]
+            }
+          },
+          {
+            "name": "pair",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Z0-9][A-Z0-9_-]{0,127}$"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "interval",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1m",
+                "5m",
+                "15m",
+                "1h",
+                "4h",
+                "1d",
+                "1w",
+                "1M"
+              ]
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "json",
+                "csv"
+              ]
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 4096
+            },
+            "description": "Подписанная метка продолжения. Хранит владельца, фильтры, эпоху истории, верхний номер операции и позицию на странице."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "default": 100
+            }
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          },
+          {
+            "name": "include_current",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false
+            },
+            "description": "Параметр используется только для candles. При true добавляется текущая изменяемая свеча, и каждая страница содержит срез свечей на момент её чтения. Для стабильной выгрузки укажите false."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Страница истории в JSON или CSV.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "as_of_sequence": {
+                      "type": "string",
+                      "pattern": "^[0-9]+$"
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "oneOf": [
+                          {
+                            "$ref": "#/components/schemas/Trade"
+                          },
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "trade_id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "pair": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 128,
+                                "pattern": "^[A-Z0-9][A-Z0-9_-]{0,127}$",
+                                "description": "Идентификатор торговой пары, например BTC-USDT. В интерфейсе пара может отображаться как BTC/USDT."
+                              },
+                              "price": {
+                                "type": "string",
+                                "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+                              },
+                              "quantity": {
+                                "type": "string",
+                                "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+                              },
+                              "executed_at": {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              "sequence": {
+                                "type": "string",
+                                "pattern": "^[0-9]+$"
+                              },
+                              "fee": {
+                                "type": "string",
+                                "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+                              },
+                              "fee_asset": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 128
+                              },
+                              "role": {
+                                "type": "string",
+                                "enum": [
+                                  "maker",
+                                  "taker"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "trade_id",
+                              "pair",
+                              "price",
+                              "quantity",
+                              "executed_at",
+                              "sequence",
+                              "fee",
+                              "fee_asset",
+                              "role"
+                            ]
+                          },
+                          {
+                            "$ref": "#/components/schemas/Order"
+                          },
+                          {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "pair": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 128,
+                                "pattern": "^[A-Z0-9][A-Z0-9_-]{0,127}$",
+                                "description": "Идентификатор торговой пары, например BTC-USDT. В интерфейсе пара может отображаться как BTC/USDT."
+                              },
+                              "interval": {
+                                "type": "string",
+                                "enum": [
+                                  "1m",
+                                  "5m",
+                                  "15m",
+                                  "1h",
+                                  "4h",
+                                  "1d",
+                                  "1w",
+                                  "1M"
+                                ]
+                              },
+                              "open_time": {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              "open": {
+                                "type": "string",
+                                "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+                              },
+                              "high": {
+                                "type": "string",
+                                "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+                              },
+                              "low": {
+                                "type": "string",
+                                "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+                              },
+                              "close": {
+                                "type": "string",
+                                "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+                              },
+                              "volume": {
+                                "type": "string",
+                                "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+                              },
+                              "closed": {
+                                "type": "boolean"
+                              },
+                              "sequence": {
+                                "type": "string",
+                                "pattern": "^[0-9]+$"
+                              }
+                            },
+                            "required": [
+                              "pair",
+                              "interval",
+                              "open_time",
+                              "open",
+                              "high",
+                              "low",
+                              "close",
+                              "volume",
+                              "closed",
+                              "sequence"
+                            ]
+                          }
+                        ]
+                      },
+                      "maxItems": 1000
+                    },
+                    "next_cursor": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "source": {
+                      "type": "string",
+                      "enum": [
+                        "recent",
+                        "archive"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "as_of_sequence",
+                    "items",
+                    "next_cursor",
+                    "source"
+                  ]
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                },
+                "example": "trade_id,pair,executed_at,price,quantity,fee,fee_asset\n"
+              }
+            },
+            "headers": {
+              "X-Next-Cursor": {
+                "description": "Подписанный курсор следующей страницы, общий для JSON и CSV. Пустая строка означает последнюю страницу. В JSON совпадает с next_cursor; если next_cursor равен null, заголовок содержит пустую строку.",
+                "schema": {
+                  "type": "string",
+                  "maxLength": 4096
+                }
+              },
+              "X-As-Of-Sequence": {
+                "description": "Верхняя версия истории для этой выгрузки. Совпадает с as_of_sequence в ответе JSON. При include_current=true содержит актуальную версию страницы.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^[0-9]+$"
+                }
+              },
+              "X-Page-Complete": {
+                "description": "Значение true означает, что это последняя страница. При false заголовок X-Next-Cursor содержит курсор продолжения.",
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "description": "HISTORY_EPOCH_CHANGED. После восстановления биржа перешла на другую историю. Клиенту нужно начать с первой страницы без прежней метки продолжения.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          },
+          "504": {
+            "$ref": "#/components/responses/Error504"
+          }
+        },
+        "security": [
+          {},
+          {
+            "SignedCredential": []
+          }
+        ],
+        "x-auth-by-kind": {
+          "candles": "public",
+          "trades": "public",
+          "my_trades": "read, aud=read-api",
+          "my_orders": "read, aud=read-api",
+          "export": "read, aud=read-api"
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "SignedCredential": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "Ed25519 JWT",
+        "description": "JWT подписан Ed25519. Запросы по ключу API подписываются по [правилам клиентской подписи](external-contracts.md#client-request-signature). Для этого интерфейса требуется aud=read-api. Разрешённые права: read.",
+        "x-claims-schema": {
+          "$ref": "#/components/schemas/AccessClaims"
+        }
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "retryable": {
+            "type": "boolean"
+          },
+          "retry_after_ms": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "request_id",
+          "retryable"
+        ]
+      },
+      "Balance": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "asset": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "total": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+          },
+          "available": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+          },
+          "reserved_orders": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+          },
+          "reserved_withdrawals": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+          }
+        },
+        "required": [
+          "asset",
+          "total",
+          "available",
+          "reserved_orders",
+          "reserved_withdrawals"
+        ]
+      },
+      "Order": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "client_order_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          },
+          "pair": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Z0-9][A-Z0-9_-]{0,127}$",
+            "description": "Идентификатор торговой пары, например BTC-USDT. В интерфейсе пара может отображаться как BTC/USDT."
+          },
+          "side": {
+            "type": "string",
+            "enum": [
+              "buy",
+              "sell"
+            ]
+          },
+          "order_type": {
+            "type": "string",
+            "enum": [
+              "limit",
+              "market",
+              "stop_limit"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "new",
+              "partially_filled",
+              "filled",
+              "cancelled",
+              "rejected"
+            ]
+          },
+          "price": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+          },
+          "quantity": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+          },
+          "filled_quantity": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+          },
+          "sequence": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          }
+        },
+        "required": [
+          "order_id",
+          "client_order_id",
+          "pair",
+          "side",
+          "order_type",
+          "status",
+          "quantity",
+          "filled_quantity",
+          "sequence"
+        ]
+      },
+      "Trade": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "trade_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "pair": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Z0-9][A-Z0-9_-]{0,127}$",
+            "description": "Идентификатор торговой пары, например BTC-USDT. В интерфейсе пара может отображаться как BTC/USDT."
+          },
+          "price": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+          },
+          "quantity": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+          },
+          "executed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sequence": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          }
+        },
+        "required": [
+          "trade_id",
+          "pair",
+          "price",
+          "quantity",
+          "executed_at",
+          "sequence"
+        ]
+      },
+      "AccessClaims": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "iss": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "sub": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "aud": {
+            "type": "string",
+            "enum": [
+              "read-api"
+            ]
+          },
+          "iat": {
+            "type": "integer"
+          },
+          "exp": {
+            "type": "integer"
+          },
+          "jti": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "read"
+              ]
+            },
+            "uniqueItems": true
+          },
+          "allowed_cidrs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20
+          },
+          "kyc_country": {
+            "type": "string",
+            "pattern": "^[A-Z]{2}$"
+          },
+          "kyc_status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "verified",
+              "review",
+              "rejected"
+            ]
+          },
+          "policy_version": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          },
+          "cnf_public_key": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          },
+          "amr": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "password",
+                "otp",
+                "api_key"
+              ]
+            },
+            "uniqueItems": true
+          },
+          "auth_time": {
+            "type": "integer"
+          },
+          "credential_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "iss",
+          "sub",
+          "aud",
+          "iat",
+          "exp",
+          "jti",
+          "scopes",
+          "allowed_cidrs",
+          "kyc_country",
+          "kyc_status",
+          "policy_version",
+          "amr",
+          "auth_time"
+        ],
+        "description": "JWT с подписью региональной выдающей стороны действует не больше 300 секунд и предназначен только для сервиса портфеля и истории. Сервер проверяет подпись, срок действия, права, ограничения IP и статус проверки документов, когда он требуется. Открытые ключи выдающей стороны задаются в настройках."
+      }
+    },
+    "responses": {
+      "Error400": {
+        "description": "INVALID_ARGUMENT: неверный формат запроса, диапазон, шаг или курсор.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error401": {
+        "description": "UNAUTHENTICATED: подпись, токен или второй фактор не прошли проверку",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error403": {
+        "description": "FORBIDDEN: нет нужных прав, нарушены ограничения страны или IP, не пройдена проверка личности либо счёт заблокирован.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error404": {
+        "description": "NOT_FOUND: объект не найден или недоступен этому аккаунту.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error409": {
+        "description": "CONFLICT: ключ связан с другим запросом либо изменилась версия или состояние объекта.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error422": {
+        "description": "BUSINESS_RULE: запрос не соответствует правилам операции.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error429": {
+        "description": "RATE_LIMITED: превышена допустимая частота запросов.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error503": {
+        "description": "UNAVAILABLE: сервис временно недоступен.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error504": {
+        "description": "DEADLINE_EXCEEDED: истекло время ожидания ответа; команда могла выполниться.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    },
+    "parameters": {
+      "XTimestamp": {
+        "name": "X-Timestamp",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "description": "Обязателен при доступе по ключу API."
+      },
+      "XNonce": {
+        "name": "X-Nonce",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "description": "Обязателен для ключа API."
+      },
+      "XSignature": {
+        "name": "X-Signature",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{86}$"
+        },
+        "description": "Обязателен для ключа API."
+      }
+    }
+  }
+}

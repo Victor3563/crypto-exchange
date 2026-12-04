@@ -1,0 +1,190 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://exchange.example/schemas/FeedCheckpoint.schema.json",
+  "title": "FeedCheckpoint",
+  "$comment": "x-scenarios: S2",
+  "description": "Публичный снимок содержит стаканы, рыночные сводки, последние сделки и номер последней подтверждённой операции. При запуске сервер проверяет опись и контрольные суммы частей, загружает снимок и применяет более новые события FeedEvent. Сервер готов к работе после применения всех актуальных событий журнала. Личных данных и подписанных переводов в снимке нет.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "checkpoint_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "global_sequence": {
+      "type": "string",
+      "pattern": "^[0-9]+$"
+    },
+    "fence_epoch": {
+      "type": "string",
+      "pattern": "^[0-9]+$"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "public_snapshots": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "book": {
+            "$ref": "#/$defs/Book"
+          },
+          "recent_trades": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Trade"
+            },
+            "maxItems": 100
+          },
+          "ticker": {
+            "$ref": "#/$defs/Ticker"
+          }
+        },
+        "required": [
+          "book",
+          "recent_trades",
+          "ticker"
+        ]
+      }
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    }
+  },
+  "required": [
+    "checkpoint_id",
+    "global_sequence",
+    "fence_epoch",
+    "created_at",
+    "public_snapshots",
+    "sha256"
+  ],
+  "$defs": {
+    "Trade": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "trade_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "pair": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Z0-9][A-Z0-9_-]{0,127}$",
+          "description": "Идентификатор торговой пары, например BTC-USDT. В интерфейсе пара может отображаться как BTC/USDT."
+        },
+        "price": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+        },
+        "quantity": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+        },
+        "executed_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "sequence": {
+          "type": "string",
+          "pattern": "^[0-9]+$"
+        }
+      },
+      "required": [
+        "trade_id",
+        "pair",
+        "price",
+        "quantity",
+        "executed_at",
+        "sequence"
+      ]
+    },
+    "Level": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "price": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+        },
+        "quantity": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+        }
+      },
+      "required": [
+        "price",
+        "quantity"
+      ]
+    },
+    "Book": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pair": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Z0-9][A-Z0-9_-]{0,127}$",
+          "description": "Идентификатор торговой пары, например BTC-USDT. В интерфейсе пара может отображаться как BTC/USDT."
+        },
+        "sequence": {
+          "type": "string",
+          "pattern": "^[0-9]+$"
+        },
+        "as_of": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "bids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Level"
+          }
+        },
+        "asks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Level"
+          }
+        }
+      },
+      "required": [
+        "pair",
+        "sequence",
+        "as_of",
+        "bids",
+        "asks"
+      ]
+    },
+    "Ticker": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "last_price": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+        },
+        "change_24h": {
+          "type": "string",
+          "pattern": "^-?[0-9]+(\\.[0-9]+)?$"
+        },
+        "volume_24h": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+        }
+      },
+      "required": [
+        "last_price",
+        "change_24h",
+        "volume_24h"
+      ]
+    }
+  }
+}

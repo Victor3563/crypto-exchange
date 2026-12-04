@@ -1,0 +1,93 @@
+{
+  "asyncapi": "2.6.0",
+  "info": {
+    "title": "События PostgreSQL и WebSocket",
+    "version": "3.0.0",
+    "description": "Торговое ядро сохраняет финансовую запись и данные для рассылки одной транзакцией AppendBatch. Его резерв получает JournalEvent, сервис портфеля получает ProjectionEvent, а сервис рассылки получает FeedEvent. Для чтения журнала используется PostgreSQL, для доставки клиенту используется WebSocket. Порядок задаётся номерами событий, повторные сообщения получатель отбрасывает. Приложение, относительно которого указано направление канала, задано в x-application. По SQL приложение получает события, а по WebSocket отправляет их клиентам. Публичные и личные сообщения не содержат полных финансовых записей."
+  },
+  "servers": {
+    "postgres": {
+      "url": "postgres.internal:5432",
+      "protocol": "postgres",
+      "description": "Чтение через ReadJournal по протоколу PostgreSQL. Поля, индексы и запросы описаны в [postgres.sql](../db/postgres.sql)."
+    },
+    "feed": {
+      "url": "feed.exchange.example/v1/market/stream",
+      "protocol": "wss"
+    }
+  },
+  "channels": {
+    "journal.committed": {
+      "servers": [
+        "postgres"
+      ],
+      "description": "Связь 3. Резерв торгового ядра читает подтверждённые записи через ReadJournal. После обработки сохраняет global_sequence. x-scenarios: S1,S3,S5. Операция publish обозначает приём данных приложением, указанным в x-application.",
+      "publish": {
+        "operationId": "JournalEvent",
+        "summary": "x-scenarios: S1,S3,S5",
+        "message": {
+          "name": "JournalEvent",
+          "contentType": "application/json",
+          "payload": {
+            "$ref": "./events/JournalEvent.schema.json"
+          }
+        }
+      },
+      "x-application": "trading"
+    },
+    "feed.committed": {
+      "servers": [
+        "postgres"
+      ],
+      "description": "Связь 4a. Региональные серверы рассылки читают только разрешённые поля feed_payload. Полный финансовый журнал им недоступен. x-scenarios: S1,S2,S3,S5. Операция publish обозначает приём данных приложением, указанным в x-application.",
+      "publish": {
+        "operationId": "FeedEvent",
+        "summary": "x-scenarios: S1, S2, S3, S5",
+        "message": {
+          "name": "FeedEvent",
+          "contentType": "application/json",
+          "payload": {
+            "$ref": "./events/FeedEvent.schema.json"
+          }
+        }
+      },
+      "x-application": "feed"
+    },
+    "market.frames": {
+      "servers": [
+        "feed"
+      ],
+      "description": "По связям 2c/2d приложение feed отправляет сообщения клиентам. В AsyncAPI 2.6 операция subscribe обозначает отправку приложением. x-scenarios: S1,S2,S3,S5. Установка соединения и восстановление описаны в [feed.openapi.yaml](feed.openapi.yaml), получение личного снимка — в [read-api.openapi.yaml](read-api.openapi.yaml).",
+      "subscribe": {
+        "operationId": "MarketFrame",
+        "summary": "x-scenarios: S1, S2, S3, S5",
+        "message": {
+          "name": "MarketFrame",
+          "contentType": "application/json",
+          "payload": {
+            "$ref": "./events/MarketFrame.schema.json"
+          }
+        }
+      },
+      "x-application": "feed"
+    },
+    "projection.committed": {
+      "servers": [
+        "postgres"
+      ],
+      "description": "Связь 15d. Сервис портфеля получает данные ProjectionEvent через read_projection_events. Портфель, история и последняя обработанная позиция сохраняются вместе. x-scenarios: S3,S4. Операция publish обозначает приём данных приложением, указанным в x-application.",
+      "publish": {
+        "operationId": "ProjectionEvent",
+        "summary": "x-scenarios: S3,S4",
+        "message": {
+          "name": "ProjectionEvent",
+          "contentType": "application/json",
+          "payload": {
+            "$ref": "./events/ProjectionEvent.schema.json"
+          }
+        }
+      },
+      "x-application": "read-api"
+    }
+  }
+}

@@ -1,0 +1,669 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "wallet",
+    "version": "3.0.0",
+    "description": "Сервис кошелька на Go хранит состояния переводов и подписанные транзакции в собственной базе PostgreSQL. Изменения остатков запрашивает у торгового ядра через postWalletPosting. Кошелёк обращается к блокчейну, сервису проверки адресов, модулю подписи и сервису уведомлений о выводе. Отказ этих систем не задерживает торговую заявку. После 503, 504 или обрыва соединения чтение можно повторить. Команду повторяют с прежними данными и ключом Idempotency-Key. После 429 нужно дождаться Retry-After, если он указан; иначе сделать паузу перед повтором."
+  },
+  "servers": [
+    {
+      "url": "https://wallet.exchange.example"
+    }
+  ],
+  "security": [
+    {
+      "SignedCredential": []
+    }
+  ],
+  "paths": {
+    "/v1/wallet/commands": {
+      "post": {
+        "operationId": "submitWalletCommand",
+        "x-scenarios": [
+          "S5"
+        ],
+        "description": "Для получения адреса нужно право read, для вывода нужны право withdraw, токен для wallet и подтверждение реквизитов из сервиса входа. У счёта один адрес для пополнения в каждой сети.\n\nПрежде чем вернуть ответ 202 на запрос вывода, кошелёк сохраняет запрос, просит ядро зарезервировать деньги и фиксирует результат. После проверки адреса он сохраняет точные байты перевода и закрепляет его обработку за одним обработчиком. Затем вызывает модуль подписи и сохраняет подписанные байты. Торговое ядро фиксирует их через CommitSignedWithdrawal и подтверждает запись в отдельном регионе. Если время ожидания вышло, кошелёк откладывает отправку до сверки. При повторе он передаёт те же подписанные байты и хеш. Ключ запроса клиента остаётся связан с тем же выводом. Отправлять перевод до подтверждения копии нельзя. При отказе до подписи кошелёк вызывает ReleaseWithdrawal и закрывает перевод. После подписи автоматически снять резерв нельзя.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Адрес для пополнения или зарегистрированный вывод.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Transfer"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          },
+          "504": {
+            "$ref": "#/components/responses/Error504"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "getAddress"
+                        ]
+                      },
+                      "network": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "asset": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "network",
+                      "asset"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "createWithdrawal"
+                        ]
+                      },
+                      "network": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "asset": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "amount": {
+                        "type": "string",
+                        "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+                      },
+                      "address": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256
+                      },
+                      "memo": {
+                        "type": "string",
+                        "maxLength": 128
+                      },
+                      "whitelist_entry_id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "signedAuthorizationContext": {
+                        "$ref": "#/components/schemas/SignedAuthorizationContext"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "network",
+                      "asset",
+                      "amount",
+                      "address",
+                      "whitelist_entry_id",
+                      "signedAuthorizationContext"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/wallet/transfers/{transfer_id}": {
+      "get": {
+        "operationId": "getTransfer",
+        "x-scenarios": [
+          "S5"
+        ],
+        "description": "Для чтения нужны право read и токен с aud=wallet. Кошелёк находит перевод владельца в БД и возвращает его состояние. Обычно клиент получает обновление по подписке. Для дополнительных запросов статуса выделено ещё до 100 запросов/с. Чтение не изменяет остаток.",
+        "parameters": [
+          {
+            "name": "transfer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/XTimestamp"
+          },
+          {
+            "$ref": "#/components/parameters/XNonce"
+          },
+          {
+            "$ref": "#/components/parameters/XSignature"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Состояние перевода владельца.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Transfer"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          },
+          "504": {
+            "$ref": "#/components/responses/Error504"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "SignedCredential": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "Ed25519 JWT",
+        "description": "JWT подписан Ed25519. Запросы по ключу API подписываются по [правилам клиентской подписи](external-contracts.md#client-request-signature). Для этого интерфейса требуется aud=wallet. Разрешённые права: read, withdraw.",
+        "x-claims-schema": {
+          "$ref": "#/components/schemas/AccessClaims"
+        }
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "retryable": {
+            "type": "boolean"
+          },
+          "retry_after_ms": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "request_id",
+          "retryable"
+        ]
+      },
+      "Transfer": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "transfer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "deposit",
+              "withdrawal",
+              "address"
+            ]
+          },
+          "network": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "asset": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "amount": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+          },
+          "fee": {
+            "type": "string",
+            "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]{1,18})?$"
+          },
+          "address": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "allocated",
+              "awaiting_confirmations",
+              "reserved",
+              "screening",
+              "pending_review",
+              "approved",
+              "signed",
+              "broadcast",
+              "confirmed",
+              "rejected",
+              "failed"
+            ]
+          },
+          "tx_hash": {
+            "type": "string",
+            "nullable": true
+          },
+          "confirmations": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "required_confirmations": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "sequence": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          }
+        },
+        "required": [
+          "transfer_id",
+          "kind",
+          "network",
+          "asset",
+          "status",
+          "tx_hash",
+          "sequence"
+        ]
+      },
+      "SignedAuthorizationContext": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "assertion_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "actor_account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "client_operation_id": {
+            "type": "string",
+            "enum": [
+              "submitWalletCommand"
+            ]
+          },
+          "client_idempotency_key_hash": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "economic_intent_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "policy_version": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          },
+          "issued_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "key_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "jws": {
+            "type": "string",
+            "maxLength": 8192
+          }
+        },
+        "required": [
+          "assertion_id",
+          "actor_account_id",
+          "client_operation_id",
+          "client_idempotency_key_hash",
+          "economic_intent_sha256",
+          "policy_version",
+          "issued_at",
+          "expires_at",
+          "key_id",
+          "jws"
+        ],
+        "description": "После проверки одноразового кода сервис входа выдаёт разрешение на вывод. Оно связано с подтверждёнными реквизитами, подписано Ed25519 и действует не больше 30 секунд. Поле jws содержит подпись остальных полей объекта; сервер проверяет её закреплённым ключом выдающей стороны. Перед резервированием проверяются счёт, исходный ключ, реквизиты вывода, действующие правила, разрешённый адрес, суточный лимит и блокировка. Номер разрешения атомарно связывается с переводом, поэтому повтор допустим только для того же перевода. Одноразовый код и значение поля jws в финансовый журнал не записываются."
+      },
+      "AccessClaims": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "iss": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "sub": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "aud": {
+            "type": "string",
+            "enum": [
+              "wallet"
+            ]
+          },
+          "iat": {
+            "type": "integer"
+          },
+          "exp": {
+            "type": "integer"
+          },
+          "jti": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "read",
+                "withdraw"
+              ]
+            },
+            "uniqueItems": true
+          },
+          "allowed_cidrs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20
+          },
+          "kyc_country": {
+            "type": "string",
+            "pattern": "^[A-Z]{2}$"
+          },
+          "kyc_status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "verified",
+              "review",
+              "rejected"
+            ]
+          },
+          "policy_version": {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          },
+          "cnf_public_key": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          },
+          "amr": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "password",
+                "otp",
+                "api_key"
+              ]
+            },
+            "uniqueItems": true
+          },
+          "auth_time": {
+            "type": "integer"
+          },
+          "credential_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "iss",
+          "sub",
+          "aud",
+          "iat",
+          "exp",
+          "jti",
+          "scopes",
+          "allowed_cidrs",
+          "kyc_country",
+          "kyc_status",
+          "policy_version",
+          "amr",
+          "auth_time"
+        ],
+        "description": "JWT с подписью региональной выдающей стороны действует не больше 300 секунд и предназначен только для кошелька. Сервер проверяет подпись, срок действия, права, ограничения IP и статус проверки документов, когда он требуется. Открытые ключи выдающей стороны задаются в настройках."
+      }
+    },
+    "responses": {
+      "Error400": {
+        "description": "INVALID_ARGUMENT: неверный формат запроса, диапазон, шаг или курсор.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error401": {
+        "description": "UNAUTHENTICATED: подпись, токен или второй фактор не прошли проверку",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error403": {
+        "description": "FORBIDDEN: нет нужных прав, нарушены ограничения страны или IP, не пройдена проверка личности либо счёт заблокирован.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error404": {
+        "description": "NOT_FOUND: объект не найден или недоступен этому аккаунту.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error409": {
+        "description": "CONFLICT: ключ связан с другим запросом либо изменилась версия или состояние объекта.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error422": {
+        "description": "BUSINESS_RULE: запрос не соответствует правилам операции.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error429": {
+        "description": "RATE_LIMITED: превышена допустимая частота запросов.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error503": {
+        "description": "UNAVAILABLE: сервис временно недоступен.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error504": {
+        "description": "DEADLINE_EXCEEDED: истекло время ожидания ответа; команда могла выполниться.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    },
+    "parameters": {
+      "XTimestamp": {
+        "name": "X-Timestamp",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "description": "Обязателен при доступе по ключу API."
+      },
+      "XNonce": {
+        "name": "X-Nonce",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "description": "Обязателен для ключа API."
+      },
+      "XSignature": {
+        "name": "X-Signature",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{86}$"
+        },
+        "description": "Обязателен для ключа API."
+      },
+      "IdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "description": "Ключ действует в пределах аккаунта и операции. Сервер атомарно сохраняет хеш содержимого и результат. Повтор с прежним содержимым возвращает сохранённый результат; другое содержимое даёт 409. Для createWithdrawal хеш не включает signedAuthorizationContext: обновление подтверждения второго фактора не создаёт другой перевод. Привязка ключа вывода к transfer_id сохраняется постоянно."
+      }
+    }
+  }
+}
