@@ -1,0 +1,7 @@
+global:
+  environment: dev
+  region: ap-northeast-1
+  activeRegion: ap-northeast-1
+  imageRegistry: registry.example.com/crypto-exchange
+  imageTag: "0.1.0"
+  connectionsSecret: exchange-connections

@@ -1,0 +1,27 @@
+global:
+  environment: dev
+  region: ap-northeast-1
+  activeRegion: ap-northeast-1
+  imageRegistry: registry.example.com/crypto-exchange
+  imageTag: "0.1.0"
+  connectionsSecret: exchange-connections
+enabled: true
+replicaCount: 1
+config: {}
+nodeSelector: {}
+tolerations: []
+topologySpread:
+  enabled: false
+pdb:
+  enabled: false
+autoscaling:
+  enabled: false
+  minReplicas: 3
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 65
+resources:
+  requests: {cpu: "500m", memory: 1Gi}
+  limits: {cpu: "1", memory: 2Gi}
+databaseConnections:
+  - env: MARKET_DATABASE_URL
+    key: market-dsn

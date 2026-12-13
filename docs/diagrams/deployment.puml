@@ -1,0 +1,71 @@
+@startuml
+!include <C4/C4_Deployment>
+title Криптобиржа. Развёртывание prod в AWS
+LAYOUT_TOP_DOWN()
+skinparam wrapWidth 190
+skinparam nodesep 25
+skinparam ranksep 60
+skinparam ArrowFontSize 12
+
+Person(user, "Клиенты", "Сайт, мобильное приложение и API")
+
+Deployment_Node(all, "Каждый из пяти регионов", "Токио, Сингапур, Франкфурт, Северная Вирджиния, Сан-Паулу") {
+  Deployment_Node(lb, "AWS Network Load Balancer", "Управляемый, публичные подсети трёх зон") {
+    Container(front, "Балансировщик", "NLB", "TCP 443")
+  }
+  Deployment_Node(eks, "Amazon EKS 1.34", "Управляемый кластер, 3 зоны") {
+    Deployment_Node(worker, "Рабочий узел × 3", "На зону. В Токио и Сингапуре r6i.12xlarge, в остальных регионах m6i.8xlarge") {
+      Container(gw, "Шлюз × 1", "Istio Gateway", "TLS, HTTPS, WebSocket")
+      Container(pilot, "istiod × 1", "Istio", "Настройки прокси")
+      Container(feed, "Рынок × 1", "feed", "Стакан и рассылка")
+      Container(readapi, "Портфель и история × 1–2", "read-api", "HPA, чтение и обновление данных")
+      Container(identity, "Вход × 1", "identity", "Проверка личности")
+      Container(trade, "Ядро × 1", "trading", "Только Токио и Сингапур. Один ведущий в Токио, остальные в резерве")
+      Container(wallet, "Кошелёк × 1", "wallet", "Только Токио и Сингапур. Работает в активном регионе")
+    }
+    Container(monitor, "Мониторинг × 1 на кластер", "Prometheus и Operator", "EBS gp3, 100 ГиБ")
+  }
+  Deployment_Node(regdata, "Региональные ВМ × 3 зоны", "По одной ВМ каждой БД в зоне") {
+    ContainerDb(market, "Рыночные данные", "PostgreSQL, 24 ТиБ", "Лента. Вне Токио также копия открытой истории")
+    ContainerDb(pii, "БД личных данных", "PostgreSQL, 20 ГиБ", "Данные своего региона")
+    Container(backup, "Агент БД", "pgBackRest", "На каждой ВМ финансов и личных данных")
+  }
+  ContainerDb(s3, "Архив", "Управляемый S3 Standard", "Object Lock. Документы ЕС во Франкфурте")
+}
+Deployment_Node(coredb, "Дополнительные ВМ в Токио и Сингапуре", "Три зоны в каждом регионе") {
+  Deployment_Node(jp, "Токио", "Основной регион") {
+    ContainerDb(fin, "БД торгов и БД кошелька", "PostgreSQL × 3", "По 48 ТиБ")
+    ContainerDb(books, "БД портфеля и БД истории", "PostgreSQL × 3", "По 240 ТиБ")
+  }
+  Deployment_Node(sg, "Сингапур", "Резервный регион") {
+    ContainerDb(copy, "Копия финансовой БД", "PostgreSQL × 3", "По 48 ТиБ")
+    ContainerDb(sgread, "БД портфеля и БД истории", "PostgreSQL × 3", "По 240 ТиБ")
+  }
+}
+
+Rel(user, front, "HTTPS, WSS")
+Rel(front, gw, "TCP")
+Rel(pilot, gw, "Настройки")
+Rel(gw, feed, "Подписки")
+Rel(gw, readapi, "История и портфель")
+Rel(gw, identity, "Вход")
+Rel(gw, trade, "Заявки")
+Rel(gw, wallet, "Переводы")
+Rel_R(wallet, trade, "Резерв средств")
+Rel(trade, fin, "Журнал")
+Rel(wallet, fin, "Переводы")
+Rel(readapi, fin, "События")
+Rel(readapi, books, "Счета, свечи")
+Rel(feed, market, "Лента")
+Rel(readapi, market, "Публичная история")
+Rel(identity, pii, "Учётные записи")
+Rel(backup, s3, "Копии и WAL")
+Rel(identity, s3, "Отчёты")
+Rel(readapi, s3, "История")
+Rel(trade, s3, "Аудит")
+Rel(fin, copy, "WAL")
+Rel(trade, copy, "Резерв")
+Rel(readapi, sgread, "При переключении")
+Rel_L(fin, market, "Лента")
+Rel_L(books, market, "Сделки и свечи")
+@enduml

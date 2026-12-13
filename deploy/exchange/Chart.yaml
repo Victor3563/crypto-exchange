@@ -1,0 +1,23 @@
+apiVersion: v2
+name: exchange
+description: Пять приложений криптовалютной биржи
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.33.0-0"
+dependencies:
+  - name: trading
+    version: 0.1.0
+    repository: file://../charts/trading
+  - name: feed
+    version: 0.1.0
+    repository: file://../charts/feed
+  - name: read-api
+    version: 0.1.0
+    repository: file://../charts/read-api
+  - name: wallet
+    version: 0.1.0
+    repository: file://../charts/wallet
+  - name: identity
+    version: 0.1.0
+    repository: file://../charts/identity

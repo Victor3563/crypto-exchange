@@ -1,0 +1,16 @@
+autoscaleEnabled: false
+replicaCount: 1
+resources:
+  requests: {cpu: 250m, memory: 256Mi}
+  limits: {cpu: 500m, memory: 512Mi}
+global:
+  defaultPodDisruptionBudget:
+    enabled: false
+  proxy:
+    resources:
+      requests: {cpu: 100m, memory: 128Mi}
+      limits: {cpu: "1", memory: 512Mi}
+meshConfig:
+  defaultConfig:
+    holdApplicationUntilProxyStarts: true
+    terminationDrainDuration: 30s

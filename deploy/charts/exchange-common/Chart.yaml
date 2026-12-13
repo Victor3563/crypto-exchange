@@ -1,0 +1,6 @@
+apiVersion: v2
+name: exchange-common
+description: Общие шаблоны пяти приложений биржи
+type: library
+version: 0.1.0
+kubeVersion: ">=1.33.0-0"
