@@ -3,7 +3,7 @@
   "info": {
     "title": "События PostgreSQL и WebSocket",
     "version": "3.0.0",
-    "description": "Торговое ядро сохраняет финансовую запись и данные для рассылки одной транзакцией AppendBatch. Его резерв получает JournalEvent, сервис портфеля получает ProjectionEvent, а сервис рассылки получает FeedEvent. Для чтения журнала используется PostgreSQL, для доставки клиенту используется WebSocket. Порядок задаётся номерами событий, повторные сообщения получатель отбрасывает. Приложение, относительно которого указано направление канала, задано в x-application. По SQL приложение получает события, а по WebSocket отправляет их клиентам. Публичные и личные сообщения не содержат полных финансовых записей."
+    "description": "Торговое ядро сохраняет финансовую запись и данные для рассылки одной транзакцией AppendBatch. Его резерв получает JournalEvent, сервис портфеля получает ProjectionEvent, а сервис рассылки получает FeedEvent. Для чтения входящих событий используется PostgreSQL, для отправки сообщений клиенту используется WebSocket. Порядок задаётся номерами событий, повторные сообщения получатель отбрасывает. Приложение, относительно которого указано направление канала, задано в x-application. Публичные и личные сообщения не содержат полных финансовых записей."
   },
   "servers": {
     "postgres": {
@@ -21,7 +21,7 @@
       "servers": [
         "postgres"
       ],
-      "description": "Связь 3. Резерв торгового ядра читает подтверждённые записи через ReadJournal. После обработки сохраняет global_sequence. x-scenarios: S1,S3,S5. Операция publish обозначает приём данных приложением, указанным в x-application.",
+      "description": "Связи 24a и 25. Резерв торгового ядра читает подтверждённые записи через ReadJournal. После обработки сохраняет global_sequence. x-scenarios: S1,S3,S5. Операция publish обозначает приём данных приложением, указанным в x-application.",
       "publish": {
         "operationId": "JournalEvent",
         "summary": "x-scenarios: S1,S3,S5",
@@ -39,7 +39,7 @@
       "servers": [
         "postgres"
       ],
-      "description": "Связь 4a. Региональные серверы рассылки читают только разрешённые поля feed_payload. Полный финансовый журнал им недоступен. x-scenarios: S1,S2,S3,S5. Операция publish обозначает приём данных приложением, указанным в x-application.",
+      "description": "Связь 4a. Региональные серверы рассылки читают только разрешённые поля таблицы feed_event. Полный финансовый журнал им недоступен. x-scenarios: S1,S2,S3,S5. Операция publish обозначает приём данных приложением, указанным в x-application.",
       "publish": {
         "operationId": "FeedEvent",
         "summary": "x-scenarios: S1, S2, S3, S5",
@@ -57,7 +57,7 @@
       "servers": [
         "feed"
       ],
-      "description": "По связям 2c/2d приложение feed отправляет сообщения клиентам. В AsyncAPI 2.6 операция subscribe обозначает отправку приложением. x-scenarios: S1,S2,S3,S5. Установка соединения и восстановление описаны в [feed.openapi.yaml](feed.openapi.yaml), получение личного снимка — в [read-api.openapi.yaml](read-api.openapi.yaml).",
+      "description": "По связям 2c/2d приложение feed отправляет сообщения клиентам. В AsyncAPI 2.6 операция subscribe обозначает отправку приложением. x-scenarios: S1,S2,S3,S5. Установка соединения и восстановление описаны в [feed.openapi.yaml](feed.openapi.yaml), получение личного снимка описано в [read-api.openapi.yaml](read-api.openapi.yaml).",
       "subscribe": {
         "operationId": "MarketFrame",
         "summary": "x-scenarios: S1, S2, S3, S5",
@@ -75,7 +75,7 @@
       "servers": [
         "postgres"
       ],
-      "description": "Связь 15d. Сервис портфеля получает данные ProjectionEvent через read_projection_events. Портфель, история и последняя обработанная позиция сохраняются вместе. x-scenarios: S3,S4. Операция publish обозначает приём данных приложением, указанным в x-application.",
+      "description": "Связь 27. Сервис портфеля получает данные ProjectionEvent через ReadProjectionEvents. Портфель, история и последняя обработанная позиция сохраняются вместе. x-scenarios: S3,S4. Операция publish обозначает приём данных приложением, указанным в x-application.",
       "publish": {
         "operationId": "ProjectionEvent",
         "summary": "x-scenarios: S3,S4",
