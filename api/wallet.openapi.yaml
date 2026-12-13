@@ -541,7 +541,7 @@
         }
       },
       "Error401": {
-        "description": "UNAUTHENTICATED: подпись, токен или второй фактор не прошли проверку",
+        "description": "UNAUTHENTICATED. Не удалось проверить подпись, токен или одноразовый код",
         "content": {
           "application/json": {
             "schema": {
