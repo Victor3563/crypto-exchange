@@ -3,8 +3,8 @@
 title Криптобиржа. Развёртывание prod в AWS
 LAYOUT_TOP_DOWN()
 skinparam wrapWidth 190
-skinparam nodesep 25
-skinparam ranksep 60
+skinparam nodesep 60
+skinparam ranksep 75
 skinparam ArrowFontSize 12
 
 Person(user, "Клиенты", "Сайт, мобильное приложение и API")
@@ -14,21 +14,21 @@ Deployment_Node(all, "Каждый из пяти регионов", "Токио,
     Container(front, "Балансировщик", "NLB", "TCP 443")
   }
   Deployment_Node(eks, "Amazon EKS 1.34", "Управляемый кластер, 3 зоны") {
-    Deployment_Node(worker, "Рабочий узел × 3", "На зону. В Токио и Сингапуре r6i.12xlarge, в остальных регионах m6i.8xlarge") {
+    Deployment_Node(worker, "По одному рабочему узлу в каждой из трёх зон", "Число подов указано на зону. В Токио и Сингапуре r6i.12xlarge, в остальных регионах m6i.8xlarge") {
       Container(gw, "Шлюз × 1", "Istio Gateway", "TLS, HTTPS, WebSocket")
       Container(pilot, "istiod × 1", "Istio", "Настройки прокси")
-      Container(feed, "Рынок × 1", "feed", "Стакан и рассылка")
+      Container(feed, "Рыночные данные × 1", "feed", "Стакан и рассылка")
       Container(readapi, "Портфель и история × 1–2", "read-api", "HPA, чтение и обновление данных")
       Container(identity, "Вход × 1", "identity", "Проверка личности")
-      Container(trade, "Ядро × 1", "trading", "Только Токио и Сингапур. Один ведущий в Токио, остальные в резерве")
-      Container(wallet, "Кошелёк × 1", "wallet", "Только Токио и Сингапур. Работает в активном регионе")
+      Container(trade, "Ядро × 1", "trading", "В Токио один ведущий и два резервных пода. В Сингапуре все три в резерве")
+      Container(wallet, "Кошелёк × 1", "wallet", "В Токио и Сингапуре. Переводы проводит только активный регион")
     }
     Container(monitor, "Мониторинг × 1 на кластер", "Prometheus и Operator", "EBS gp3, 100 ГиБ")
   }
-  Deployment_Node(regdata, "Региональные ВМ × 3 зоны", "По одной ВМ каждой БД в зоне") {
-    ContainerDb(market, "Рыночные данные", "PostgreSQL, 24 ТиБ", "Лента. Вне Токио также копия открытой истории")
+  Deployment_Node(regdata, "Региональные базы в трёх зонах", "Для каждой БД по одной ВМ в зоне") {
+    ContainerDb(market, "Рыночные данные", "PostgreSQL, 24 ТиБ", "Лента событий. За пределами Токио здесь же хранится открытая история")
     ContainerDb(pii, "БД личных данных", "PostgreSQL, 20 ГиБ", "Данные своего региона")
-    Container(backup, "Агент БД", "pgBackRest", "На каждой ВМ финансов и личных данных")
+    Container(backup, "Агент БД", "pgBackRest", "На каждой ВМ финансовой БД и БД личных данных")
   }
   ContainerDb(s3, "Архив", "Управляемый S3 Standard", "Object Lock. Документы ЕС во Франкфурте")
 }

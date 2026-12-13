@@ -1,6 +1,6 @@
 apiVersion: v2
 name: read-api
-description: Приложение read-api
+description: Портфель, история операций и графики
 type: application
 version: 0.1.0
 appVersion: "0.1.0"

@@ -1,6 +1,6 @@
 apiVersion: v2
 name: identity
-description: Приложение identity
+description: Вход и проверка личности
 type: application
 version: 0.1.0
 appVersion: "0.1.0"

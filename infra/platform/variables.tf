@@ -25,7 +25,7 @@ variable "kube_contexts" {
       ] : ["ap-northeast-1", "ap-southeast-1", "eu-central-1", "us-east-1", "sa-east-1"]) &&
       alltrue([for region, context in var.kube_contexts : context == "exchange-${var.environment}-${region}"])
     )
-    error_message = "Для dev нужен Tokyo, для prod все пять регионов; контексты называются exchange-<env>-<region>."
+    error_message = "В dev используется только Токио, в prod нужны все пять регионов. Формат имени контекста exchange-<env>-<region>."
   }
 }
 

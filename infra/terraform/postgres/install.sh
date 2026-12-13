@@ -1,5 +1,5 @@
 #!/bin/bash
-# Параметры узла Terraform передаёт в начале user_data.
+# Terraform задаёт параметры узла в начале user_data.
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
@@ -8,7 +8,7 @@ echo 'create_main_cluster = false' >> /etc/postgresql-common/createcluster.conf
 apt-get install -y postgresql-16 patroni etcd-server python3-etcd pgbackrest
 systemctl stop patroni etcd || true
 
-# Установка на новые ВМ. Корневой диск и диски с данными исключены.
+# На новой ВМ выбираем пустые диски без разделов и сигнатур файловых систем.
 mapfile -t disks < <(lsblk -dnpo NAME,TYPE | awk '$2=="disk"{print $1}' |
   while read -r dev; do
     if [[ $(lsblk -nr "$dev" | wc -l) == 1 ]] && ! blkid "$dev" >/dev/null; then
@@ -56,7 +56,7 @@ def credential(role):
     result = params.get_parameter(Name='/'+name+'/'+role, WithDecryption=True)
     return dict(username=role, password=result['Parameter']['Value'])
 
-# Сертификаты сервера и реплики выпускаются на узел, CA общий для кластера.
+# У каждого узла свои сертификаты сервера и реплики. Их выдаёт общий для кластера центр сертификации.
 directory = Path('/etc/patroni')
 account = pwd.getpwnam('postgres')
 for filename in ('ca.crt', 'server.crt', 'server.key', 'replica.crt', 'replica.key'):
