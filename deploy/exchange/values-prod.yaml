@@ -1,0 +1,70 @@
+global:
+  environment: prod
+  region: ap-northeast-1
+  activeRegion: ap-northeast-1
+  imageRegistry: registry.example.com/crypto-exchange
+  imageTag: "0.1.0"
+  connectionsSecret: exchange-connections
+
+trading:
+  replicaCount: 3
+  resources:
+    requests: {cpu: "8", memory: 128Gi}
+    limits: {cpu: "16", memory: 192Gi}
+  topologySpread:
+    enabled: true
+  pdb:
+    enabled: true
+  autoscaling:
+    enabled: false
+
+feed:
+  replicaCount: 3
+  resources:
+    requests: {cpu: "4", memory: 8Gi}
+    limits: {cpu: "8", memory: 12Gi}
+  topologySpread:
+    enabled: true
+  pdb:
+    enabled: true
+  autoscaling:
+    enabled: false
+
+read-api:
+  replicaCount: 3
+  resources:
+    requests: {cpu: "4", memory: 8Gi}
+    limits: {cpu: "8", memory: 12Gi}
+  topologySpread:
+    enabled: true
+  pdb:
+    enabled: true
+  autoscaling:
+    enabled: true
+    minReplicas: 3
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 65
+
+wallet:
+  replicaCount: 3
+  resources:
+    requests: {cpu: "1", memory: 2Gi}
+    limits: {cpu: "2", memory: 3Gi}
+  topologySpread:
+    enabled: true
+  pdb:
+    enabled: true
+  autoscaling:
+    enabled: false
+
+identity:
+  replicaCount: 3
+  resources:
+    requests: {cpu: "500m", memory: 1Gi}
+    limits: {cpu: "1", memory: 1536Mi}
+  topologySpread:
+    enabled: true
+  pdb:
+    enabled: true
+  autoscaling:
+    enabled: false

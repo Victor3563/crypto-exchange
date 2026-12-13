@@ -1,0 +1,11 @@
+apiVersion: v2
+name: wallet
+description: Пополнение счёта и вывод средств
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.33.0-0"
+dependencies:
+  - name: exchange-common
+    version: 0.1.0
+    repository: file://../exchange-common

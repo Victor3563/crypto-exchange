@@ -1,0 +1,59 @@
+crds:
+  enabled: true
+defaultRules:
+  create: false
+grafana:
+  enabled: false
+alertmanager:
+  enabled: false
+nodeExporter:
+  enabled: false
+kubeStateMetrics:
+  enabled: false
+windowsMonitoring:
+  enabled: false
+thanosRuler:
+  enabled: false
+kubernetesServiceMonitors:
+  enabled: false
+prometheusOperator:
+  enabled: true
+  replicas: 1
+  podAnnotations:
+    sidecar.istio.io/inject: "false"
+  admissionWebhooks:
+    enabled: false
+  tls:
+    enabled: false
+  kubeletService:
+    enabled: false
+  resources:
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {cpu: 100m, memory: 128Mi}
+  prometheusConfigReloader:
+    resources:
+      requests: {cpu: 50m, memory: 64Mi}
+      limits: {cpu: 50m, memory: 64Mi}
+prometheus:
+  enabled: true
+  prometheusSpec:
+    replicas: 1
+    shards: 1
+    retention: 1d
+    retentionSize: 8GB
+    podMetadata:
+      annotations:
+        sidecar.istio.io/inject: "false"
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    resources:
+      requests: {cpu: 350m, memory: 832Mi}
+      limits: {cpu: 350m, memory: 832Mi}
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: gp3
+          accessModes: [ReadWriteOnce]
+          resources:
+            requests:
+              storage: 10Gi

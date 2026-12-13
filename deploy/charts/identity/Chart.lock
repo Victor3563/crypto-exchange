@@ -1,0 +1,6 @@
+dependencies:
+- name: exchange-common
+  repository: file://../exchange-common
+  version: 0.1.0
+digest: sha256:48e86cb96dcbeae346f6ce090c9bcc6b1497d4e72f5cc42208b0e742375e9fb9
+generated: "2026-12-13T16:24:49.309467+03:00"

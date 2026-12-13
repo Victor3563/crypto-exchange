@@ -1,0 +1,18 @@
+dependencies:
+- name: trading
+  repository: file://../charts/trading
+  version: 0.1.0
+- name: feed
+  repository: file://../charts/feed
+  version: 0.1.0
+- name: read-api
+  repository: file://../charts/read-api
+  version: 0.1.0
+- name: wallet
+  repository: file://../charts/wallet
+  version: 0.1.0
+- name: identity
+  repository: file://../charts/identity
+  version: 0.1.0
+digest: sha256:8ac966f2e1b4d0f0d4a7912dd0c5110162b41bb94d380d6804105c388fb9d0ab
+generated: "2026-12-13T16:24:49.7854013+03:00"

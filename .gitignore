@@ -1,0 +1,9 @@
+tmp/
+output/
+__pycache__/
+*.pyc
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+deploy/**/charts/*.tgz
