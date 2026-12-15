@@ -1,0 +1,62 @@
+apiVersion: networking.istio.io/v1alpha3
+kind: EnvoyFilter
+metadata:
+  name: history-period
+  namespace: istio-ingress
+spec:
+  priority: 10
+  workloadSelector:
+    labels:
+      istio: ingressgateway
+  configPatches:
+    - applyTo: HTTP_FILTER
+      match:
+        context: GATEWAY
+        listener:
+          portNumber: 443
+          filterChain:
+            filter:
+              name: envoy.filters.network.http_connection_manager
+              subFilter:
+                name: envoy.filters.http.router
+      patch:
+        operation: INSERT_BEFORE
+        value:
+          name: envoy.filters.http.lua
+          typed_config:
+            "@type": type.googleapis.com/envoy.extensions.filters.http.lua.v3.Lua
+            default_source_code:
+              inline_string: |
+                local function decode(hex)
+                  return string.char(tonumber(hex, 16))
+                end
+
+                local function is_archive(from, now)
+                  local date, fraction, zone = from:match("^(%d%d%d%d%-%d%d%-%d%dT%d%d:%d%d:%d%d)(%.?%d*)(.*)$")
+                  if not date then return false end
+
+                  -- Сравниваем даты в часовом поясе запроса.
+                  local offset = 0
+                  if zone ~= "Z" then
+                    local sign, hours, minutes = zone:match("^([+-])(%d%d):(%d%d)$")
+                    if not sign then return false end
+                    offset = (hours * 60 + minutes) * 60
+                    if sign == "-" then offset = -offset end
+                  end
+                  local cutoff = os.date("!%Y-%m-%dT%H:%M:%S", math.floor(now / 1000) - 30 * 86400 + offset)
+                  if date ~= cutoff then return date < cutoff end
+                  return tonumber("0" .. fraction) < (now % 1000) / 1000
+                end
+
+                function envoy_on_request(handle)
+                  local headers = handle:headers()
+                  if headers:get(":method") ~= "GET" then return end
+                  headers:remove("x-exchange-history")
+                  local query = headers:get(":path"):match("^/v1/history%?(.+)$")
+                  if not query then return end
+
+                  local from = ("&" .. query):match("&from=([^&]+)")
+                  if from and is_archive(from:gsub("%%(%x%x)", decode):upper(), handle:timestamp()) then
+                    headers:add("x-exchange-history", "archive")
+                  end
+                end

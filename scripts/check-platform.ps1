@@ -20,27 +20,33 @@ if (-not $SkipTerraform) {
   if ($LASTEXITCODE -ne 0) { throw "terraform validate failed" }
 }
 
-foreach ($environment in @("dev", "prod")) {
-  foreach ($chart in @("base", "istiod", "gateway", "kube-prometheus-stack")) {
-    $monitoring = $chart -eq "kube-prometheus-stack"
-    $repository = if ($monitoring) { "https://prometheus-community.github.io/helm-charts" } else { "https://blob.istio.io/istio-release/charts" }
-    $version = if ($monitoring) { "96.2.1" } else { "1.32.1" }
-    $release = @{base = "istio-base"; istiod = "istiod"; gateway = "istio-ingressgateway"; "kube-prometheus-stack" = "monitoring" }[$chart]
-    $namespace = if ($monitoring) { "monitoring" } elseif ($chart -eq "gateway") { "istio-ingress" } else { "istio-system" }
-    $arguments = @(
-      "template", $release, $chart, "--repo", $repository, "--version", $version,
-      "--namespace", $namespace, "--kube-version", "1.34.0",
-      "--repository-config", (Join-Path $OutputDirectory "repositories.yaml"),
-      "--repository-cache", (Join-Path $OutputDirectory "cache")
-    )
+foreach ($chart in @("base", "istiod", "gateway", "kube-prometheus-stack")) {
+  $monitoring = $chart -eq "kube-prometheus-stack"
+  $repository = if ($monitoring) { "https://prometheus-community.github.io/helm-charts" } else { "https://blob.istio.io/istio-release/charts" }
+  $version = if ($monitoring) { "96.2.1" } else { "1.32.1" }
+  $release = @{base = "istio-base"; istiod = "istiod"; gateway = "istio-ingressgateway"; "kube-prometheus-stack" = "monitoring" }[$chart]
+  $namespace = if ($monitoring) { "monitoring" } elseif ($chart -eq "gateway") { "istio-ingress" } else { "istio-system" }
+  $cache = Join-Path $OutputDirectory "cache"
+  $pull = @(
+    "pull", $chart, "--repo", $repository, "--version", $version, "--destination", $cache,
+    "--repository-config", (Join-Path $OutputDirectory "repositories.yaml"),
+    "--repository-cache", $cache
+  )
+  & $Helm @pull
+  if ($LASTEXITCODE -ne 0) { throw "helm pull failed: $chart" }
+  $package = Join-Path $cache "$chart-$version.tgz"
+  foreach ($environment in @("dev", "prod")) {
+    $arguments = @("--namespace", $namespace, "--kube-version", "1.34.0")
     if ($chart -eq "base") {
       $arguments += @("--set", "defaultRevision=default")
     } else {
       $prefix = if ($monitoring) { "monitoring" } else { $chart }
       $arguments += @("-f", (Join-Path $platform "$prefix-values-$environment.yaml"))
     }
+    & $Helm lint $package --strict @arguments
+    if ($LASTEXITCODE -ne 0) { throw "helm lint failed: $chart/$environment" }
     if ($monitoring) { $arguments += "--include-crds" }
-    $rendered = & $Helm @arguments
+    $rendered = & $Helm template $release $package @arguments
     if ($LASTEXITCODE -ne 0) { throw "helm template failed: $chart/$environment" }
     $rendered | Set-Content -LiteralPath (Join-Path $OutputDirectory "$chart-$environment.yaml") -Encoding utf8
     if ($monitoring) {

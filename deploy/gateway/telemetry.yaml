@@ -1,0 +1,24 @@
+apiVersion: telemetry.istio.io/v1
+kind: Telemetry
+metadata:
+  name: trading-commands
+  namespace: istio-ingress
+spec:
+  selector:
+    matchLabels:
+      istio: ingressgateway
+  metrics:
+    - providers:
+        - name: prometheus
+      overrides:
+        - match:
+            metric: REQUEST_COUNT
+          tagOverrides: &tradingScenario
+            scenario:
+              value: >-
+                request.method == 'POST' && request.url_path == '/v1/trading/commands'
+                && (request.host == 'trading.exchange.example' || request.host == 'trading.exchange.example:443')
+                ? 'trading_commands' : 'other'
+        - match:
+            metric: REQUEST_DURATION
+          tagOverrides: *tradingScenario

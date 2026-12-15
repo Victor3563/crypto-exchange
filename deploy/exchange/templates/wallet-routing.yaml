@@ -1,0 +1,64 @@
+{{- if eq .Values.global.region .Values.global.activeRegion }}
+apiVersion: networking.istio.io/v1alpha3
+kind: EnvoyFilter
+metadata:
+  name: {{ .Release.Name }}-wallet-routing
+  namespace: {{ .Release.Namespace }}
+spec:
+  priority: 10
+  workloadSelector:
+    labels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/name: wallet
+  configPatches:
+    - applyTo: HTTP_FILTER
+      match: &walletOutbound
+        context: SIDECAR_OUTBOUND
+        listener:
+          portNumber: 80
+          filterChain:
+            filter:
+              name: envoy.filters.network.http_connection_manager
+              subFilter:
+                name: envoy.filters.http.router
+      patch:
+        operation: INSERT_BEFORE
+        value:
+          name: envoy.filters.http.json_to_metadata
+          typed_config:
+            "@type": type.googleapis.com/envoy.extensions.filters.http.json_to_metadata.v3.JsonToMetadata
+            request_rules:
+              allow_content_types_regex:
+                google_re2: {}
+                regex: '(?i)application/json(;.*)?'
+              rules:
+                - selectors: [{key: kind}]
+                  on_present: {metadata_namespace: exchange, key: kind}
+    - applyTo: HTTP_FILTER
+      match: *walletOutbound
+      patch:
+        operation: INSERT_BEFORE
+        value:
+          name: envoy.filters.http.lua
+          typed_config:
+            "@type": type.googleapis.com/envoy.extensions.filters.http.lua.v3.Lua
+            default_source_code:
+              inline_string: |
+                local retryable = {
+                  CreditDeposit = true,
+                  ReserveWithdrawal = true,
+                  SettleWithdrawal = true,
+                  ReleaseWithdrawal = true
+                }
+
+                function envoy_on_request(handle)
+                  local headers = handle:headers()
+                  headers:remove("x-exchange-posting")
+                  if headers:get(":method") ~= "POST" then return end
+                  if headers:get(":path"):match("^[^?]+") ~= "/internal/wallet-postings" then return end
+                  local posting = handle:streamInfo():dynamicMetadata():get("exchange")
+                  if posting and retryable[posting.kind] then
+                    headers:add("x-exchange-posting", "standard")
+                  end
+                end
+{{- end }}

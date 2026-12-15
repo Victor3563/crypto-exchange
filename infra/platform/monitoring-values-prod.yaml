@@ -39,13 +39,31 @@ prometheus:
   prometheusSpec:
     replicas: 1
     shards: 1
-    retention: 7d
-    retentionSize: 85GB
+    retention: 32d
+    retentionSize: 420GB
     podMetadata:
       annotations:
         sidecar.istio.io/inject: "false"
-    serviceMonitorSelectorNilUsesHelmValues: false
-    podMonitorSelectorNilUsesHelmValues: false
+    alertingEndpoints:
+      - namespace: monitoring
+        name: alertmanager
+        port: web
+        apiVersion: v2
+    serviceMonitorSelector:
+      matchLabels:
+        release: monitoring
+    podMonitorSelector:
+      matchLabels:
+        monitoring: exchange
+    podMonitorNamespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: monitoring
+    ruleSelector:
+      matchLabels:
+        monitoring: exchange
+    ruleNamespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: monitoring
     resources:
       requests: {cpu: 1750m, memory: 7424Mi}
       limits: {cpu: 1750m, memory: 7424Mi}
@@ -56,4 +74,4 @@ prometheus:
           accessModes: [ReadWriteOnce]
           resources:
             requests:
-              storage: 100Gi
+              storage: 512Gi

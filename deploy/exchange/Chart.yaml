@@ -6,6 +6,9 @@ version: 0.1.0
 appVersion: "0.1.0"
 kubeVersion: ">=1.33.0-0"
 dependencies:
+  - name: exchange-common
+    version: 0.1.0
+    repository: file://../charts/exchange-common
   - name: trading
     version: 0.1.0
     repository: file://../charts/trading

@@ -1,4 +1,7 @@
 dependencies:
+- name: exchange-common
+  repository: file://../charts/exchange-common
+  version: 0.1.0
 - name: trading
   repository: file://../charts/trading
   version: 0.1.0
@@ -14,5 +17,5 @@ dependencies:
 - name: identity
   repository: file://../charts/identity
   version: 0.1.0
-digest: sha256:8ac966f2e1b4d0f0d4a7912dd0c5110162b41bb94d380d6804105c388fb9d0ab
-generated: "2026-12-13T16:24:49.7854013+03:00"
+digest: sha256:04cc8a92ed756fee2578a4116f7633a0156697f18fbb266ed8e7d6dfcc46a2a3
+generated: "2026-12-15T18:17:42.9170633+03:00"

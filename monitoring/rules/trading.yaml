@@ -1,0 +1,93 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: trading-commands
+  namespace: monitoring
+  labels:
+    monitoring: exchange
+spec:
+  groups:
+    - name: trading.slo
+      interval: 15m
+      rules:
+        - record: trading:attempts:30d
+          expr: sum(increase(istio_requests_total{exchange_sli="trading_commands"}[30d]))
+        - record: trading:availability_bad_ratio:30d
+          expr: |
+            1 - (
+              (sum(increase(istio_requests_total{
+                exchange_sli="trading_commands", response_code="200"
+              }[30d])) or vector(0))
+              /
+              (trading:attempts:30d > 0)
+            )
+        - record: trading:latency_bad_ratio:30d
+          expr: |
+            1 - (
+              (sum(increase(istio_request_duration_milliseconds_bucket{
+                exchange_sli="trading_commands", response_code="200", le="50.0"
+              }[30d])) or vector(0))
+              /
+              (trading:attempts:30d > 0)
+            )
+    - name: trading.burn
+      interval: 30s
+      rules:
+        - record: trading:availability_bad_ratio:1h
+          expr: |
+            1 - (
+              (sum(rate(istio_requests_total{
+                exchange_sli="trading_commands", response_code="200"
+              }[1h])) or vector(0))
+              /
+              (sum(rate(istio_requests_total{exchange_sli="trading_commands"}[1h])) > 0)
+            )
+        - record: trading:latency_bad_ratio:1h
+          expr: |
+            1 - (
+              (sum(rate(istio_request_duration_milliseconds_bucket{
+                exchange_sli="trading_commands", response_code="200", le="50.0"
+              }[1h])) or vector(0))
+              /
+              (sum(rate(istio_requests_total{exchange_sli="trading_commands"}[1h])) > 0)
+            )
+        - record: trading:availability_bad_ratio:5m
+          expr: |
+            1 - (
+              (sum(rate(istio_requests_total{
+                exchange_sli="trading_commands", response_code="200"
+              }[5m])) or vector(0))
+              /
+              (sum(rate(istio_requests_total{exchange_sli="trading_commands"}[5m])) > 0)
+            )
+        - record: trading:latency_bad_ratio:5m
+          expr: |
+            1 - (
+              (sum(rate(istio_request_duration_milliseconds_bucket{
+                exchange_sli="trading_commands", response_code="200", le="50.0"
+              }[5m])) or vector(0))
+              /
+              (sum(rate(istio_requests_total{exchange_sli="trading_commands"}[5m])) > 0)
+            )
+        - alert: TradingAvailabilityFastBurn
+          expr: |
+            (trading:availability_bad_ratio:1h > 14.4 * 0.0001)
+            and
+            (trading:availability_bad_ratio:5m > 14.4 * 0.0001)
+          labels:
+            severity: page
+            scenario: trading_commands
+          annotations:
+            summary: "Высокая доля ошибок при обработке торговых заявок"
+            description: "Доля ошибок при подаче, изменении и отмене заявок превысила 0,144% за последний час и за последние 5 минут."
+        - alert: TradingLatencyFastBurn
+          expr: |
+            (trading:latency_bad_ratio:1h > 14.4 * 0.01)
+            and
+            (trading:latency_bad_ratio:5m > 14.4 * 0.01)
+          labels:
+            severity: page
+            scenario: trading_commands
+          annotations:
+            summary: "Задержки ответов на торговые заявки"
+            description: "За последний час и за последние 5 минут доля заявок без корректного ответа за 50 мс превысила 14,4%."

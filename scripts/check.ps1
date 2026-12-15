@@ -16,8 +16,11 @@ try {
   terraform -chdir=infra/terraform validate
   if ($LASTEXITCODE -ne 0) { throw "terraform validate failed" }
 
-  & "$PSScriptRoot/check-apps.ps1" -SchemaDirectory $SchemaDirectory
+  & "$PSScriptRoot/check-apps.ps1"
   & "$PSScriptRoot/check-platform.ps1"
+  $options = if ($SchemaDirectory) { @("--schemas", $SchemaDirectory) } else { @() }
+  & python "$PSScriptRoot/check-manifests.py" @options
+  if ($LASTEXITCODE -ne 0) { throw "Manifest or rule validation failed" }
 } finally {
   Pop-Location
 }

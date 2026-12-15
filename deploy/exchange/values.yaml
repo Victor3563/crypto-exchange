@@ -5,3 +5,25 @@ global:
   imageRegistry: registry.example.com/crypto-exchange
   imageTag: "0.1.0"
   connectionsSecret: exchange-connections
+
+routes:
+  trading:
+    - {name: orders, method: POST, path: /v1/trading/commands, timeout: 50ms}
+    - {name: admin, method: POST, path: /v1/admin/commands, timeout: 50ms}
+  feed:
+    - {name: snapshot, method: GET, path: /v1/market/snapshot, timeout: 150ms}
+    - {name: stream, method: GET, path: /v1/market/stream, timeout: 150ms}
+  read-api:
+    - {name: portfolio, method: GET, path: /v1/accounts/me, timeout: 250ms}
+    - name: archive
+      method: GET
+      path: /v1/history
+      headers:
+        x-exchange-history: {exact: archive}
+      timeout: 3s
+    - {name: recent, method: GET, path: /v1/history, timeout: 500ms}
+  wallet:
+    - {name: transfer, method: POST, path: /v1/wallet/commands, timeout: 1s}
+    - {name: status, method: GET, regex: '^/v1/wallet/transfers/[^/]+$', timeout: 250ms}
+  identity:
+    - {name: identity, method: POST, path: /v1/identity/commands, timeout: 5s}

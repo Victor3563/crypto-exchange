@@ -44,8 +44,26 @@ prometheus:
     podMetadata:
       annotations:
         sidecar.istio.io/inject: "false"
-    serviceMonitorSelectorNilUsesHelmValues: false
-    podMonitorSelectorNilUsesHelmValues: false
+    alertingEndpoints:
+      - namespace: monitoring
+        name: alertmanager
+        port: web
+        apiVersion: v2
+    serviceMonitorSelector:
+      matchLabels:
+        release: monitoring
+    podMonitorSelector:
+      matchLabels:
+        monitoring: exchange
+    podMonitorNamespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: monitoring
+    ruleSelector:
+      matchLabels:
+        monitoring: exchange
+    ruleNamespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: monitoring
     resources:
       requests: {cpu: 350m, memory: 832Mi}
       limits: {cpu: 350m, memory: 832Mi}

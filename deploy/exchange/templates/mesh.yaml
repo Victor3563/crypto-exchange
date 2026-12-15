@@ -1,0 +1,113 @@
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: {{ .Release.Name }}
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  mtls:
+    mode: STRICT
+  portLevelMtls:
+    "9090":
+      mode: DISABLE
+---
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: {{ .Release.Name }}-read-api
+  namespace: {{ .Release.Namespace }}
+spec:
+  host: {{ .Release.Name }}-read-api.{{ .Release.Namespace }}.svc.cluster.local
+  trafficPolicy:
+    loadBalancer:
+      simple: LEAST_REQUEST
+      localityLbSetting:
+        enabled: false
+    connectionPool:
+      tcp:
+        maxConnections: 4096
+      http:
+        http1MaxPendingRequests: 128
+    outlierDetection:
+      consecutive5xxErrors: 5
+      interval: 5s
+      baseEjectionTime: 30s
+      maxEjectionPercent: 50
+{{- if eq .Values.global.region .Values.global.activeRegion }}
+{{- $trading := printf "%s-trading.%s.svc.cluster.local" .Release.Name .Release.Namespace }}
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: {{ .Release.Name }}-wallet-access
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/name: trading
+  action: DENY
+  rules:
+    - from:
+        - source:
+            notServiceAccounts: ["{{ .Release.Namespace }}/{{ .Release.Name }}-wallet"]
+      to:
+        - operation:
+            ports: ["8080"]
+            paths: ["/internal/*"]
+---
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: {{ .Release.Name }}-postings
+  namespace: {{ .Release.Namespace }}
+spec:
+  hosts:
+    - {{ $trading }}
+  gateways: [mesh]
+  exportTo: ["."]
+  http:
+    - name: posting
+      match:
+        - method: {exact: POST}
+          uri: {exact: /internal/wallet-postings}
+          headers:
+            idempotency-key: {regex: ".+"}
+            x-exchange-posting: {exact: standard}
+      headers:
+        request:
+          remove: [x-exchange-posting]
+      timeout: 85ms
+      retries:
+        attempts: 1
+        perTryTimeout: 40ms
+        retryOn: "503,504,connect-failure,reset,refused-stream"
+        backoff: 5ms
+        retryIgnorePreviousHosts: false
+      route:
+        - destination:
+            host: {{ $trading }}
+            port: {number: 80}
+    - name: signed
+      match:
+        - method: {exact: POST}
+          uri: {exact: /internal/wallet-postings}
+      timeout: 1200ms
+      retries: {attempts: 0}
+      route:
+        - destination:
+            host: {{ $trading }}
+            port: {number: 80}
+    - name: decision
+      match:
+        - method: {exact: GET}
+          uri: {regex: '^/internal/wallet-postings/[^/]+/decision$'}
+      timeout: 100ms
+      retries: {attempts: 0}
+      route:
+        - destination:
+            host: {{ $trading }}
+            port: {number: 80}
+{{- end }}
