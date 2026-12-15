@@ -13,7 +13,7 @@ spec:
       overrides:
         - match:
             metric: REQUEST_COUNT
-          tagOverrides:
+          tagOverrides: &tradingScenario
             scenario:
               value: >-
                 request.method == 'POST' && request.url_path == '/v1/trading/commands'
@@ -21,9 +21,4 @@ spec:
                 ? 'trading_commands' : 'other'
         - match:
             metric: REQUEST_DURATION
-          tagOverrides:
-            scenario:
-              value: >-
-                request.method == 'POST' && request.url_path == '/v1/trading/commands'
-                && (request.host == 'trading.exchange.example' || request.host == 'trading.exchange.example:443')
-                ? 'trading_commands' : 'other'
+          tagOverrides: *tradingScenario

@@ -18,3 +18,13 @@ spec:
       relabelings:
         - targetLabel: scrape_source
           replacement: exchange_ingress
+      metricRelabelings:
+        - sourceLabels: [reporter, scenario]
+          regex: 'source;trading_commands'
+          targetLabel: exchange_sli
+          replacement: trading_commands
+        # Клиентские ошибки остаются в метриках шлюза, но не входят в SLI.
+        - sourceLabels: [response_code]
+          regex: '400|401|403|404|409|422|429'
+          targetLabel: exchange_sli
+          replacement: ''

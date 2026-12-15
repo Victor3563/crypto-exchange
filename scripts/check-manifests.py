@@ -5,6 +5,7 @@ import hashlib
 import json
 from os.path import relpath
 from pathlib import Path
+import re
 import subprocess
 from tempfile import TemporaryDirectory
 from urllib.request import urlopen
@@ -14,6 +15,8 @@ import yaml
 
 KUBERNETES = "1.34.0"
 ARGO = "https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.6/manifests/crds"
+ARGOCD = Path("deploy/argocd")
+EXCHANGE = Path("tmp/exchange-rendered")
 PLATFORM = Path("tmp/platform-rendered")
 CACHE = PLATFORM / "cache"
 
@@ -88,19 +91,111 @@ def write_schemas(directory):
                     write(spec["group"], spec["names"]["kind"], version["name"], version["schema"]["openAPIV3Schema"])
 
 
-def check(directory, schemas):
+def check_manifests(directory, schemas):
     write_schemas(directory)
     standard = Path(relpath(schemas)).as_posix() + "/{{.ResourceKind}}.json" if schemas else "default"
     custom = directory.as_posix() + "/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json"
     command = ["kubeconform", "-strict", "-summary", "-kubernetes-version", KUBERNETES,
                "-schema-location", custom, "-schema-location", standard, "-cache", CACHE]
-    for folder in (Path("tmp/exchange-rendered"), PLATFORM, Path("deploy/argocd"), Path("monitoring")):
+    for folder in (EXCHANGE, PLATFORM, ARGOCD, Path("deploy/gateway"), Path("monitoring")):
         files = sorted(folder.glob("*.yaml" if folder.parts[0] == "tmp" else "**/*.yaml"))
         if not files:
             raise FileNotFoundError(folder)
         print(folder, flush=True)
         subprocess.run([*command, *files], check=True)
 
+
+def contexts(environment):
+    path = Path(__file__).resolve().parents[1] / "infra/platform/envs" / f"{environment}.tfvars"
+    text = re.sub(r"#.*", "", path.read_text(encoding="utf-8-sig"))
+    block = re.search(r"(?m)^\s*kube_contexts\s*=\s*\{([^}]*)\}", text)
+    if not block:
+        raise ValueError(f"{path}: missing kube_contexts")
+    # В tfvars каждый контекст задан строкой <регион> = "<имя кластера>".
+    clusters = dict(re.findall(r'(?m)^\s*"?([\w-]+)"?\s*=\s*"([^"]+)"', block[1]))
+    if not clusters or len(clusters) != block[1].count("="):
+        raise ValueError(f"{path}: invalid or duplicate kube_contexts entries")
+    return clusters
+
+
+def applications(environment, clusters):
+    for app in documents(ARGOCD / f"{environment}.yaml"):
+        spec = app["spec"]
+        if app["kind"] == "Application":
+            elements = [{"region": next(iter(clusters))}]
+        else:
+            generator, = spec["generators"]
+            elements = generator["list"]["elements"]
+            spec = spec["template"]["spec"]
+        if sorted(e["region"] for e in elements) != sorted(clusters):
+            raise ValueError(f"{app['metadata']['name']}: regions differ from kube_contexts")
+        for element in elements:
+            name = element["project"] if spec["project"] == "{{ .project }}" else spec["project"]
+            yield element["region"], name, spec
+
+
+def source_files(source, env, region, core_regions):
+    if "helm" not in source:
+        path = Path(source["path"])
+        if path == Path("monitoring") and source.get("directory") == {"recurse": True}:
+            return path.rglob("*.yaml")
+        if path == Path("deploy/gateway") and not source.get("directory"):
+            return path.glob("*.yaml")
+        raise ValueError(f"Unexpected Argo CD directory settings for {path}")
+
+    helm = source["helm"]
+    params = {p["name"]: p["value"].replace("{{ .region }}", region) for p in helm["parameters"]}
+    if (source["path"] != "deploy/exchange" or helm["releaseName"] != "exchange"
+            or helm["valueFiles"] != [f"values-{env}.yaml"] or params != {"global.region": region}):
+        raise ValueError(f"Helm settings differ from local render for {env}/{region}")
+    # Резервный регион при переключении получает ресурсы активного.
+    regions = core_regions if region in core_regions else {region}
+    return [EXCHANGE / f"{env}-{r}.yaml" for r in regions]
+
+
+def resource_kinds(files, namespace):
+    kinds = set()
+    for file in files:
+        for obj in documents(file):
+            if obj["metadata"]["namespace"] != namespace:
+                raise ValueError(f"{file}: expected namespace {namespace}")
+            group = obj["apiVersion"].rpartition("/")[0]
+            kinds.add((group, obj["kind"]))
+    return kinds
+
+
+def check_argocd():
+    projects = {p["metadata"]["name"]: p["spec"] for p in documents(ARGOCD / "projects.yaml")}
+    destinations = {name: set() for name in projects}
+    schema = json.loads(Path("deploy/exchange/values.schema.json").read_text(encoding="utf-8"))
+    active_regions = set(schema["properties"]["global"]["properties"]["activeRegion"]["enum"])
+    for env in ("dev", "prod"):
+        clusters = contexts(env)
+        for region, name, spec in applications(env, clusters):
+            project = projects[name]
+            source = spec["source"]
+            namespace = spec["destination"]["namespace"]
+            server = spec["destination"]["server"].replace("{{ .region }}", region)
+            if server != f"https://{clusters[region]}.example":
+                raise ValueError(f"{name}: wrong server for {region}")
+            destinations[name].add((server, namespace))
+            if project["sourceRepos"] != [source["repoURL"]] or project["clusterResourceWhitelist"]:
+                raise ValueError(f"{name}: unexpected repository or cluster permissions")
+
+            files = source_files(source, env, region, active_regions.intersection(clusters))
+            required = resource_kinds(files, namespace)
+            allowed = {(w["group"], w["kind"]) for w in project["namespaceResourceWhitelist"]}
+            if not required or allowed != required:
+                raise ValueError(f"{name}/{region}: missing {required - allowed}, extra {allowed - required}")
+
+    for name, project in projects.items():
+        allowed = {(d["server"], d["namespace"]) for d in project["destinations"]}
+        if not destinations[name] or allowed != destinations[name]:
+            raise ValueError(f"{name}: project destinations differ from applications")
+    print(f"Checked {len(projects)} Argo CD projects")
+
+
+def check_rules(directory):
     rules = []
     for path in Path("monitoring/rules").rglob("*.yaml"):
         for doc in documents(path):
@@ -116,5 +211,13 @@ def check(directory, schemas):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--schemas", type=Path)
-    with TemporaryDirectory(dir="tmp") as work:
-        check(Path(relpath(work)), parser.parse_args().schemas)
+    parser.add_argument("--regions", choices=("dev", "prod"))
+    args = parser.parse_args()
+    if args.regions:
+        print(*contexts(args.regions), sep="\n")
+    else:
+        with TemporaryDirectory(dir="tmp") as work:
+            directory = Path(relpath(work))
+            check_manifests(directory, args.schemas)
+            check_argocd()
+            check_rules(directory)

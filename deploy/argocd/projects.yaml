@@ -19,6 +19,7 @@ spec:
     - {group: networking.istio.io, kind: Gateway}
     - {group: networking.istio.io, kind: VirtualService}
     - {group: networking.istio.io, kind: DestinationRule}
+    - {group: networking.istio.io, kind: EnvoyFilter}
     - {group: security.istio.io, kind: PeerAuthentication}
     - {group: security.istio.io, kind: AuthorizationPolicy}
 ---
@@ -33,9 +34,6 @@ spec:
   destinations:
     - {server: https://exchange-prod-ap-northeast-1.example, namespace: exchange}
     - {server: https://exchange-prod-ap-southeast-1.example, namespace: exchange}
-    - {server: https://exchange-prod-eu-central-1.example, namespace: exchange}
-    - {server: https://exchange-prod-us-east-1.example, namespace: exchange}
-    - {server: https://exchange-prod-sa-east-1.example, namespace: exchange}
   clusterResourceWhitelist: []
   namespaceResourceWhitelist:
     - {group: "", kind: ServiceAccount}
@@ -49,8 +47,34 @@ spec:
     - {group: networking.istio.io, kind: Gateway}
     - {group: networking.istio.io, kind: VirtualService}
     - {group: networking.istio.io, kind: DestinationRule}
+    - {group: networking.istio.io, kind: EnvoyFilter}
     - {group: security.istio.io, kind: PeerAuthentication}
     - {group: security.istio.io, kind: AuthorizationPolicy}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: exchange-prod-regional
+  namespace: argocd
+spec:
+  sourceRepos:
+    - https://github.com/Victor3563/crypto-exchange.git
+  destinations:
+    - {server: https://exchange-prod-eu-central-1.example, namespace: exchange}
+    - {server: https://exchange-prod-us-east-1.example, namespace: exchange}
+    - {server: https://exchange-prod-sa-east-1.example, namespace: exchange}
+  clusterResourceWhitelist: []
+  namespaceResourceWhitelist:
+    - {group: "", kind: ServiceAccount}
+    - {group: "", kind: ConfigMap}
+    - {group: "", kind: Service}
+    - {group: apps, kind: Deployment}
+    - {group: policy, kind: PodDisruptionBudget}
+    - {group: autoscaling, kind: HorizontalPodAutoscaler}
+    - {group: networking.istio.io, kind: Gateway}
+    - {group: networking.istio.io, kind: VirtualService}
+    - {group: networking.istio.io, kind: DestinationRule}
+    - {group: security.istio.io, kind: PeerAuthentication}
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
@@ -89,7 +113,7 @@ spec:
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
 metadata:
-  name: telemetry-dev
+  name: gateway-dev
   namespace: argocd
 spec:
   sourceRepos:
@@ -99,11 +123,12 @@ spec:
   clusterResourceWhitelist: []
   namespaceResourceWhitelist:
     - {group: telemetry.istio.io, kind: Telemetry}
+    - {group: networking.istio.io, kind: EnvoyFilter}
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
 metadata:
-  name: telemetry-prod
+  name: gateway-prod
   namespace: argocd
 spec:
   sourceRepos:
@@ -117,3 +142,4 @@ spec:
   clusterResourceWhitelist: []
   namespaceResourceWhitelist:
     - {group: telemetry.istio.io, kind: Telemetry}
+    - {group: networking.istio.io, kind: EnvoyFilter}

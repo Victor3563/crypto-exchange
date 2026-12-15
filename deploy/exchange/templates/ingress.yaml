@@ -46,10 +46,10 @@ spec:
           headers:
             {{- toYaml . | nindent 12 }}
           {{- end }}
-      {{- if eq .path "/v1/history" }}
+      {{- with .headers }}
       headers:
         request:
-          remove: [x-history-tier]
+          remove: {{ keys . | sortAlpha | toJson }}
       {{- end }}
       timeout: {{ .timeout }}
       retries: {attempts: 0}

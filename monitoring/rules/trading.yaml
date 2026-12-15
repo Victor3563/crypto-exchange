@@ -10,19 +10,25 @@ spec:
     - name: trading.slo
       interval: 15m
       rules:
+        - record: trading:attempts:30d
+          expr: sum(increase(istio_requests_total{exchange_sli="trading_commands"}[30d]))
         - record: trading:availability_bad_ratio:30d
           expr: |
             1 - (
-              (sum(rate(istio_requests_total{scrape_source="exchange_ingress", reporter="source", scenario="trading_commands", response_code="200"}[30d])) or vector(0))
+              (sum(increase(istio_requests_total{
+                exchange_sli="trading_commands", response_code="200"
+              }[30d])) or vector(0))
               /
-              (sum(rate(istio_requests_total{scrape_source="exchange_ingress", reporter="source", scenario="trading_commands", response_code!~"400|401|403|404|409|422|429"}[30d])) > 0)
+              (trading:attempts:30d > 0)
             )
         - record: trading:latency_bad_ratio:30d
           expr: |
             1 - (
-              (sum(rate(istio_request_duration_milliseconds_bucket{scrape_source="exchange_ingress", reporter="source", scenario="trading_commands", response_code="200", le="50.0"}[30d])) or vector(0))
+              (sum(increase(istio_request_duration_milliseconds_bucket{
+                exchange_sli="trading_commands", response_code="200", le="50.0"
+              }[30d])) or vector(0))
               /
-              (sum(rate(istio_requests_total{scrape_source="exchange_ingress", reporter="source", scenario="trading_commands", response_code!~"400|401|403|404|409|422|429"}[30d])) > 0)
+              (trading:attempts:30d > 0)
             )
     - name: trading.burn
       interval: 30s
@@ -30,30 +36,38 @@ spec:
         - record: trading:availability_bad_ratio:1h
           expr: |
             1 - (
-              (sum(rate(istio_requests_total{scrape_source="exchange_ingress", reporter="source", scenario="trading_commands", response_code="200"}[1h])) or vector(0))
+              (sum(rate(istio_requests_total{
+                exchange_sli="trading_commands", response_code="200"
+              }[1h])) or vector(0))
               /
-              (sum(rate(istio_requests_total{scrape_source="exchange_ingress", reporter="source", scenario="trading_commands", response_code!~"400|401|403|404|409|422|429"}[1h])) > 0)
+              (sum(rate(istio_requests_total{exchange_sli="trading_commands"}[1h])) > 0)
             )
         - record: trading:latency_bad_ratio:1h
           expr: |
             1 - (
-              (sum(rate(istio_request_duration_milliseconds_bucket{scrape_source="exchange_ingress", reporter="source", scenario="trading_commands", response_code="200", le="50.0"}[1h])) or vector(0))
+              (sum(rate(istio_request_duration_milliseconds_bucket{
+                exchange_sli="trading_commands", response_code="200", le="50.0"
+              }[1h])) or vector(0))
               /
-              (sum(rate(istio_requests_total{scrape_source="exchange_ingress", reporter="source", scenario="trading_commands", response_code!~"400|401|403|404|409|422|429"}[1h])) > 0)
+              (sum(rate(istio_requests_total{exchange_sli="trading_commands"}[1h])) > 0)
             )
         - record: trading:availability_bad_ratio:5m
           expr: |
             1 - (
-              (sum(rate(istio_requests_total{scrape_source="exchange_ingress", reporter="source", scenario="trading_commands", response_code="200"}[5m])) or vector(0))
+              (sum(rate(istio_requests_total{
+                exchange_sli="trading_commands", response_code="200"
+              }[5m])) or vector(0))
               /
-              (sum(rate(istio_requests_total{scrape_source="exchange_ingress", reporter="source", scenario="trading_commands", response_code!~"400|401|403|404|409|422|429"}[5m])) > 0)
+              (sum(rate(istio_requests_total{exchange_sli="trading_commands"}[5m])) > 0)
             )
         - record: trading:latency_bad_ratio:5m
           expr: |
             1 - (
-              (sum(rate(istio_request_duration_milliseconds_bucket{scrape_source="exchange_ingress", reporter="source", scenario="trading_commands", response_code="200", le="50.0"}[5m])) or vector(0))
+              (sum(rate(istio_request_duration_milliseconds_bucket{
+                exchange_sli="trading_commands", response_code="200", le="50.0"
+              }[5m])) or vector(0))
               /
-              (sum(rate(istio_requests_total{scrape_source="exchange_ingress", reporter="source", scenario="trading_commands", response_code!~"400|401|403|404|409|422|429"}[5m])) > 0)
+              (sum(rate(istio_requests_total{exchange_sli="trading_commands"}[5m])) > 0)
             )
         - alert: TradingAvailabilityFastBurn
           expr: |
@@ -64,8 +78,8 @@ spec:
             severity: page
             scenario: trading_commands
           annotations:
-            summary: "Биржа не отвечает на торговые заявки"
-            description: "Доля ошибок при подаче, изменении и отмене заявок выше 0,144% и за час, и за пять минут."
+            summary: "Высокая доля ошибок при обработке торговых заявок"
+            description: "Доля ошибок при подаче, изменении и отмене заявок превысила 0,144% за последний час и за последние 5 минут."
         - alert: TradingLatencyFastBurn
           expr: |
             (trading:latency_bad_ratio:1h > 14.4 * 0.01)
@@ -75,5 +89,5 @@ spec:
             severity: page
             scenario: trading_commands
           annotations:
-            summary: "Биржа не успевает ответить на торговые заявки за 50 мс"
-            description: "Более 14,4% заявок остались без корректного ответа за 50 мс и за час, и за пять минут."
+            summary: "Задержки ответов на торговые заявки"
+            description: "За последний час и за последние 5 минут доля заявок без корректного ответа за 50 мс превысила 14,4%."

@@ -19,7 +19,7 @@ routes:
       method: GET
       path: /v1/history
       headers:
-        x-history-tier: {exact: archive}
+        x-exchange-history: {exact: archive}
       timeout: 3s
     - {name: recent, method: GET, path: /v1/history, timeout: 500ms}
   wallet:

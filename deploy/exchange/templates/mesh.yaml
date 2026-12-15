@@ -74,8 +74,11 @@ spec:
         - method: {exact: POST}
           uri: {exact: /internal/wallet-postings}
           headers:
-            idempotency-key:
-              regex: '^(CreditDeposit|ReserveWithdrawal|SettleWithdrawal|ReleaseWithdrawal):[0-9a-fA-F-]{36}$'
+            idempotency-key: {regex: ".+"}
+            x-exchange-posting: {exact: standard}
+      headers:
+        request:
+          remove: [x-exchange-posting]
       timeout: 85ms
       retries:
         attempts: 1

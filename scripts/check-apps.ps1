@@ -12,16 +12,15 @@ $cache = Join-Path $OutputDirectory "cache"
 New-Item -ItemType Directory -Force -Path $OutputDirectory, $cache | Out-Null
 $repositoryArguments = @("--repository-config", (Join-Path $cache "repositories.yaml"), "--repository-cache", $cache)
 
-foreach ($application in @("trading", "feed", "read-api", "wallet", "identity")) {
-  & $Helm dependency build (Join-Path $deploy "charts/$application") --skip-refresh @repositoryArguments
-  if ($LASTEXITCODE -ne 0) { throw "Dependency build failed: $application" }
-}
 $chart = Join-Path $deploy "exchange"
-& $Helm dependency build $chart --skip-refresh @repositoryArguments
-if ($LASTEXITCODE -ne 0) { throw "Dependency build failed: exchange" }
+foreach ($lock in Get-ChildItem -Path "$deploy/charts/*/Chart.lock", "$chart/Chart.lock" -File) {
+  & $Helm dependency build $lock.DirectoryName --skip-refresh @repositoryArguments
+  if ($LASTEXITCODE -ne 0) { throw "Dependency build failed: $($lock.DirectoryName)" }
+}
 
 foreach ($environment in @("dev", "prod")) {
-  $regions = if ($environment -eq "dev") { @("ap-northeast-1") } else { @("ap-northeast-1", "ap-southeast-1", "eu-central-1", "us-east-1", "sa-east-1") }
+  $regions = & python "$PSScriptRoot/check-manifests.py" --regions $environment
+  if ($LASTEXITCODE -ne 0) { throw "Cannot read platform regions: $environment" }
   foreach ($region in $regions) {
     $values = Join-Path $chart "values-$environment.yaml"
     $arguments = @("--namespace", "exchange", "--kube-version", $KubernetesVersion, "-f", $values, "--set", "global.region=$region")

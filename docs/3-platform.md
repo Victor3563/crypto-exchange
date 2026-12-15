@@ -157,7 +157,7 @@ Terraform задаёт публичные подсети и их метки. В�
 
 [Скрипт сборки](../scripts/check-apps.ps1) собирает зависимости из локальных чартов и выполняет `helm lint --strict` и `helm template`. [Скрипт проверки](../scripts/check-manifests.py) запускает `kubeconform -strict` по схемам Kubernetes 1.34.0 и CRD. Путь к локальной копии [строгих схем Kubernetes](https://github.com/yannh/kubernetes-json-schema/tree/master/v1.34.0-standalone-strict) можно передать через `-SchemaDirectory`.
 
-С маршрутами Istio в dev проверены 32 ресурса биржи. В prod проверены 38 ресурсов в Токио, 34 в Сингапуре и по 22 в остальных трёх регионах. Пропущенных типов нет.
+С маршрутами Istio в dev проверены 33 ресурса биржи. В prod проверены 39 ресурсов в Токио, 34 в Сингапуре и по 22 в остальных трёх регионах. Пропущенных типов нет.
 
 [Проверка платформы](../scripts/check-platform.ps1) формирует манифесты трёх чартов Istio и мониторинга для обоих окружений. Для мониторинга включён `--include-crds`. В обоих результатах есть определения Prometheus, ServiceMonitor, PodMonitor и PrometheusRule, Deployment оператора и экземпляр Prometheus.
 
