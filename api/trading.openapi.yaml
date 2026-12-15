@@ -429,7 +429,7 @@
           }
         ],
         "x-mutual-tls": {
-          "peer": "spiffe://exchange/wallet",
+          "peer": "spiffe://cluster.local/ns/exchange/sa/exchange-wallet",
           "required": true
         },
         "parameters": [
@@ -442,7 +442,7 @@
               "minLength": 1,
               "maxLength": 128
             },
-            "description": "Ключ связывает номер перевода и этап. Для кошелька и вида операции постоянно хранятся хеш исходного запроса и его результат. Попытка изменить содержание при том же ключе даёт 409. При повторе CommitSignedWithdrawal ядро снова проверяет сохранность региональной копии."
+            "description": "Кошелёк передаёт ключ в формате kind:transfer_id. До двоеточия стоит название этапа из тела запроса, после него UUID перевода. Для кошелька и вида операции постоянно хранятся хеш исходного запроса и его результат. Попытка изменить содержание при том же ключе даёт 409. При повторе CommitSignedWithdrawal ядро снова проверяет сохранность региональной копии."
           }
         ],
         "requestBody": {
@@ -535,7 +535,7 @@
           }
         ],
         "x-mutual-tls": {
-          "peer": "spiffe://exchange/wallet",
+          "peer": "spiffe://cluster.local/ns/exchange/sa/exchange-wallet",
           "required": true
         },
         "parameters": [
@@ -606,7 +606,7 @@
         "type": "http",
         "scheme": "bearer",
         "bearerFormat": "Ed25519 workload JWT",
-        "description": "Вызов доступен только кошельку с идентификатором spiffe://exchange/wallet по mTLS и с JWT wallet, который проверяется локально. Через публичный интерфейс пути /internal/ недоступны.",
+        "description": "Вызов доступен только кошельку с идентификатором spiffe://cluster.local/ns/exchange/sa/exchange-wallet по mTLS и с JWT wallet, который проверяется локально. Через публичный интерфейс пути /internal/ недоступны.",
         "x-claims-schema": {
           "$ref": "#/components/schemas/WalletWorkloadClaims"
         }
@@ -1466,7 +1466,7 @@
           "jti",
           "scopes"
         ],
-        "description": "Внутренний JWT с подписью Ed25519 действует до 60 с. Его подписывает кошелёк своим служебным ключом, а торговое ядро проверяет подпись локально закреплённым открытым ключом. Также обязателен mTLS с идентификатором spiffe://exchange/wallet. Пользовательский JWT не даёт этих прав. Служебные ключи задаются в настройках; обращаться к identity для каждой проводки не нужно."
+        "description": "Внутренний JWT с подписью Ed25519 действует до 60 с. Его подписывает кошелёк своим служебным ключом, а торговое ядро проверяет подпись локально закреплённым открытым ключом. Также обязателен mTLS с идентификатором spiffe://cluster.local/ns/exchange/sa/exchange-wallet. Пользовательский JWT не даёт этих прав. Ключи задаются в настройках. Ядро проверяет запрос без вызова сервиса входа."
       }
     },
     "responses": {

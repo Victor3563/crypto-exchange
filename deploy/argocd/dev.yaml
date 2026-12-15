@@ -1,0 +1,64 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: exchange-dev
+  namespace: argocd
+spec:
+  project: exchange-dev
+  source:
+    repoURL: https://github.com/Victor3563/crypto-exchange.git
+    targetRevision: dz4
+    path: deploy/exchange
+    helm:
+      releaseName: exchange
+      valueFiles: [values-dev.yaml]
+      parameters:
+        - {name: global.region, value: ap-northeast-1}
+  destination:
+    server: https://exchange-dev-ap-northeast-1.example
+    namespace: exchange
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: monitoring-dev
+  namespace: argocd
+spec:
+  project: monitoring-dev
+  source:
+    repoURL: https://github.com/Victor3563/crypto-exchange.git
+    targetRevision: dz4
+    path: monitoring
+    directory:
+      recurse: true
+      exclude: 'scrape/gateway/*'
+  destination:
+    server: https://exchange-dev-ap-northeast-1.example
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: telemetry-dev
+  namespace: argocd
+spec:
+  project: telemetry-dev
+  source:
+    repoURL: https://github.com/Victor3563/crypto-exchange.git
+    targetRevision: dz4
+    path: monitoring/scrape/gateway
+  destination:
+    server: https://exchange-dev-ap-northeast-1.example
+    namespace: istio-ingress
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

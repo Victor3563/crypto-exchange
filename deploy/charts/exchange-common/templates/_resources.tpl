@@ -43,6 +43,7 @@ data:
   ACTIVE_REGION: {{ .Values.global.activeRegion | quote }}
   HTTP_ADDR: ":8080"
   ADMIN_ADDR: ":8081"
+  METRICS_ADDR: ":9090"
   SHUTDOWN_TIMEOUT: "5s"
   DRAIN_TIMEOUT: "20s"
   TRADING_URL: {{ printf "http://%s-trading" .Release.Name | quote }}
@@ -99,6 +100,7 @@ spec:
       annotations:
         checksum/config: {{ toJson (dict "global" .Values.global "config" .Values.config) | sha256sum }}
         sidecar.istio.io/nativeSidecar: "true"
+        prometheus.istio.io/merge-metrics: "false"
         sidecar.istio.io/proxyCPU: "100m"
         sidecar.istio.io/proxyMemory: "128Mi"
     spec:
@@ -137,6 +139,8 @@ spec:
               containerPort: 8080
             - name: admin
               containerPort: 8081
+            - name: metrics
+              containerPort: 9090
           envFrom:
             - configMapRef:
                 name: {{ $name }}

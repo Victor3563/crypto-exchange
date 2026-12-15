@@ -7,7 +7,8 @@ global:
   connectionsSecret: exchange-connections
 enabled: true
 replicaCount: 1
-config: {}
+config:
+  TRADING_MAX_ATTEMPTS: "1"
 nodeSelector: {}
 tolerations: []
 topologySpread:

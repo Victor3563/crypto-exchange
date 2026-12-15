@@ -1,0 +1,79 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: trading-commands
+  namespace: monitoring
+  labels:
+    monitoring: exchange
+spec:
+  groups:
+    - name: trading.slo
+      interval: 15m
+      rules:
+        - record: trading:availability_bad_ratio:30d
+          expr: |
+            1 - (
+              (sum(rate(istio_requests_total{scrape_source="exchange_ingress", reporter="source", scenario="trading_commands", response_code="200"}[30d])) or vector(0))
+              /
+              (sum(rate(istio_requests_total{scrape_source="exchange_ingress", reporter="source", scenario="trading_commands", response_code!~"400|401|403|404|409|422|429"}[30d])) > 0)
+            )
+        - record: trading:latency_bad_ratio:30d
+          expr: |
+            1 - (
+              (sum(rate(istio_request_duration_milliseconds_bucket{scrape_source="exchange_ingress", reporter="source", scenario="trading_commands", response_code="200", le="50.0"}[30d])) or vector(0))
+              /
+              (sum(rate(istio_requests_total{scrape_source="exchange_ingress", reporter="source", scenario="trading_commands", response_code!~"400|401|403|404|409|422|429"}[30d])) > 0)
+            )
+    - name: trading.burn
+      interval: 30s
+      rules:
+        - record: trading:availability_bad_ratio:1h
+          expr: |
+            1 - (
+              (sum(rate(istio_requests_total{scrape_source="exchange_ingress", reporter="source", scenario="trading_commands", response_code="200"}[1h])) or vector(0))
+              /
+              (sum(rate(istio_requests_total{scrape_source="exchange_ingress", reporter="source", scenario="trading_commands", response_code!~"400|401|403|404|409|422|429"}[1h])) > 0)
+            )
+        - record: trading:latency_bad_ratio:1h
+          expr: |
+            1 - (
+              (sum(rate(istio_request_duration_milliseconds_bucket{scrape_source="exchange_ingress", reporter="source", scenario="trading_commands", response_code="200", le="50.0"}[1h])) or vector(0))
+              /
+              (sum(rate(istio_requests_total{scrape_source="exchange_ingress", reporter="source", scenario="trading_commands", response_code!~"400|401|403|404|409|422|429"}[1h])) > 0)
+            )
+        - record: trading:availability_bad_ratio:5m
+          expr: |
+            1 - (
+              (sum(rate(istio_requests_total{scrape_source="exchange_ingress", reporter="source", scenario="trading_commands", response_code="200"}[5m])) or vector(0))
+              /
+              (sum(rate(istio_requests_total{scrape_source="exchange_ingress", reporter="source", scenario="trading_commands", response_code!~"400|401|403|404|409|422|429"}[5m])) > 0)
+            )
+        - record: trading:latency_bad_ratio:5m
+          expr: |
+            1 - (
+              (sum(rate(istio_request_duration_milliseconds_bucket{scrape_source="exchange_ingress", reporter="source", scenario="trading_commands", response_code="200", le="50.0"}[5m])) or vector(0))
+              /
+              (sum(rate(istio_requests_total{scrape_source="exchange_ingress", reporter="source", scenario="trading_commands", response_code!~"400|401|403|404|409|422|429"}[5m])) > 0)
+            )
+        - alert: TradingAvailabilityFastBurn
+          expr: |
+            (trading:availability_bad_ratio:1h > 14.4 * 0.0001)
+            and
+            (trading:availability_bad_ratio:5m > 14.4 * 0.0001)
+          labels:
+            severity: page
+            scenario: trading_commands
+          annotations:
+            summary: "Биржа не отвечает на торговые заявки"
+            description: "Доля ошибок при подаче, изменении и отмене заявок выше 0,144% и за час, и за пять минут."
+        - alert: TradingLatencyFastBurn
+          expr: |
+            (trading:latency_bad_ratio:1h > 14.4 * 0.01)
+            and
+            (trading:latency_bad_ratio:5m > 14.4 * 0.01)
+          labels:
+            severity: page
+            scenario: trading_commands
+          annotations:
+            summary: "Биржа не успевает ответить на торговые заявки за 50 мс"
+            description: "Более 14,4% заявок остались без корректного ответа за 50 мс и за час, и за пять минут."

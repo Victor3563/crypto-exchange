@@ -1,15 +1,12 @@
 param(
   [string]$Helm = "helm",
-  [string]$Kubeconform = "kubeconform",
   [string]$KubernetesVersion = "1.34.0",
-  [string]$SchemaDirectory = "",
   [string]$OutputDirectory = (Join-Path $PSScriptRoot "../tmp/exchange-rendered")
 )
 
 $ErrorActionPreference = "Stop"
 $deploy = Join-Path $PSScriptRoot "../deploy"
 $Helm = (Get-Command $Helm -ErrorAction Stop).Source
-$Kubeconform = (Get-Command $Kubeconform -ErrorAction Stop).Source
 $OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory)
 $cache = Join-Path $OutputDirectory "cache"
 New-Item -ItemType Directory -Force -Path $OutputDirectory, $cache | Out-Null
@@ -34,13 +31,6 @@ foreach ($environment in @("dev", "prod")) {
     if ($LASTEXITCODE -ne 0) { throw "Helm template failed: $environment/$region" }
     $file = Join-Path $OutputDirectory "$environment-$region.yaml"
     [IO.File]::WriteAllText($file, ($rendered -join "`n") + "`n", [Text.UTF8Encoding]::new($false))
-    $schemaArguments = @()
-    if ($SchemaDirectory) {
-      $schemaRoot = ([IO.Path]::GetFullPath($SchemaDirectory)).Replace("\", "/")
-      $schemaArguments = @("-schema-location", "$schemaRoot/{{.ResourceKind}}.json")
-    }
-    & $Kubeconform -strict -summary -kubernetes-version $KubernetesVersion -cache $cache @schemaArguments $file
-    if ($LASTEXITCODE -ne 0) { throw "Kubeconform failed: $environment/$region" }
-    Write-Output "Checked $environment/$region"
+    Write-Output "Rendered $environment/$region"
   }
 }

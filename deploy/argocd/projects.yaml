@@ -1,0 +1,119 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: exchange-dev
+  namespace: argocd
+spec:
+  sourceRepos:
+    - https://github.com/Victor3563/crypto-exchange.git
+  destinations:
+    - {server: https://exchange-dev-ap-northeast-1.example, namespace: exchange}
+  clusterResourceWhitelist: []
+  namespaceResourceWhitelist:
+    - {group: "", kind: ServiceAccount}
+    - {group: "", kind: ConfigMap}
+    - {group: "", kind: Service}
+    - {group: apps, kind: Deployment}
+    - {group: rbac.authorization.k8s.io, kind: Role}
+    - {group: rbac.authorization.k8s.io, kind: RoleBinding}
+    - {group: networking.istio.io, kind: Gateway}
+    - {group: networking.istio.io, kind: VirtualService}
+    - {group: networking.istio.io, kind: DestinationRule}
+    - {group: security.istio.io, kind: PeerAuthentication}
+    - {group: security.istio.io, kind: AuthorizationPolicy}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: exchange-prod
+  namespace: argocd
+spec:
+  sourceRepos:
+    - https://github.com/Victor3563/crypto-exchange.git
+  destinations:
+    - {server: https://exchange-prod-ap-northeast-1.example, namespace: exchange}
+    - {server: https://exchange-prod-ap-southeast-1.example, namespace: exchange}
+    - {server: https://exchange-prod-eu-central-1.example, namespace: exchange}
+    - {server: https://exchange-prod-us-east-1.example, namespace: exchange}
+    - {server: https://exchange-prod-sa-east-1.example, namespace: exchange}
+  clusterResourceWhitelist: []
+  namespaceResourceWhitelist:
+    - {group: "", kind: ServiceAccount}
+    - {group: "", kind: ConfigMap}
+    - {group: "", kind: Service}
+    - {group: apps, kind: Deployment}
+    - {group: rbac.authorization.k8s.io, kind: Role}
+    - {group: rbac.authorization.k8s.io, kind: RoleBinding}
+    - {group: policy, kind: PodDisruptionBudget}
+    - {group: autoscaling, kind: HorizontalPodAutoscaler}
+    - {group: networking.istio.io, kind: Gateway}
+    - {group: networking.istio.io, kind: VirtualService}
+    - {group: networking.istio.io, kind: DestinationRule}
+    - {group: security.istio.io, kind: PeerAuthentication}
+    - {group: security.istio.io, kind: AuthorizationPolicy}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: monitoring-dev
+  namespace: argocd
+spec:
+  sourceRepos:
+    - https://github.com/Victor3563/crypto-exchange.git
+  destinations:
+    - {server: https://exchange-dev-ap-northeast-1.example, namespace: monitoring}
+  clusterResourceWhitelist: []
+  namespaceResourceWhitelist:
+    - {group: monitoring.coreos.com, kind: PodMonitor}
+    - {group: monitoring.coreos.com, kind: PrometheusRule}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: monitoring-prod
+  namespace: argocd
+spec:
+  sourceRepos:
+    - https://github.com/Victor3563/crypto-exchange.git
+  destinations:
+    - {server: https://exchange-prod-ap-northeast-1.example, namespace: monitoring}
+    - {server: https://exchange-prod-ap-southeast-1.example, namespace: monitoring}
+    - {server: https://exchange-prod-eu-central-1.example, namespace: monitoring}
+    - {server: https://exchange-prod-us-east-1.example, namespace: monitoring}
+    - {server: https://exchange-prod-sa-east-1.example, namespace: monitoring}
+  clusterResourceWhitelist: []
+  namespaceResourceWhitelist:
+    - {group: monitoring.coreos.com, kind: PodMonitor}
+    - {group: monitoring.coreos.com, kind: PrometheusRule}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: telemetry-dev
+  namespace: argocd
+spec:
+  sourceRepos:
+    - https://github.com/Victor3563/crypto-exchange.git
+  destinations:
+    - {server: https://exchange-dev-ap-northeast-1.example, namespace: istio-ingress}
+  clusterResourceWhitelist: []
+  namespaceResourceWhitelist:
+    - {group: telemetry.istio.io, kind: Telemetry}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: telemetry-prod
+  namespace: argocd
+spec:
+  sourceRepos:
+    - https://github.com/Victor3563/crypto-exchange.git
+  destinations:
+    - {server: https://exchange-prod-ap-northeast-1.example, namespace: istio-ingress}
+    - {server: https://exchange-prod-ap-southeast-1.example, namespace: istio-ingress}
+    - {server: https://exchange-prod-eu-central-1.example, namespace: istio-ingress}
+    - {server: https://exchange-prod-us-east-1.example, namespace: istio-ingress}
+    - {server: https://exchange-prod-sa-east-1.example, namespace: istio-ingress}
+  clusterResourceWhitelist: []
+  namespaceResourceWhitelist:
+    - {group: telemetry.istio.io, kind: Telemetry}

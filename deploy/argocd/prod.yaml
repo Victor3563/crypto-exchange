@@ -1,0 +1,108 @@
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: exchange-prod
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: [missingkey=error]
+  generators:
+    - list:
+        elements:
+          - {region: ap-northeast-1}
+          - {region: ap-southeast-1}
+          - {region: eu-central-1}
+          - {region: us-east-1}
+          - {region: sa-east-1}
+  syncPolicy:
+    preserveResourcesOnDeletion: true
+  template:
+    metadata:
+      name: 'exchange-prod-{{ .region }}'
+    spec:
+      project: exchange-prod
+      source:
+        repoURL: https://github.com/Victor3563/crypto-exchange.git
+        targetRevision: dz4
+        path: deploy/exchange
+        helm:
+          releaseName: exchange
+          valueFiles: [values-prod.yaml]
+          parameters:
+            - {name: global.region, value: '{{ .region }}'}
+      destination:
+        server: 'https://exchange-prod-{{ .region }}.example'
+        namespace: exchange
+      ignoreDifferences:
+        - group: apps
+          kind: Deployment
+          namespace: exchange
+          name: exchange-read-api
+          jsonPointers: [/spec/replicas]
+      syncPolicy:
+        syncOptions: [RespectIgnoreDifferences=true]
+---
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: monitoring-prod
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: [missingkey=error]
+  generators:
+    - list:
+        elements:
+          - {region: ap-northeast-1}
+          - {region: ap-southeast-1}
+          - {region: eu-central-1}
+          - {region: us-east-1}
+          - {region: sa-east-1}
+  syncPolicy:
+    preserveResourcesOnDeletion: true
+  template:
+    metadata:
+      name: 'monitoring-prod-{{ .region }}'
+    spec:
+      project: monitoring-prod
+      source:
+        repoURL: https://github.com/Victor3563/crypto-exchange.git
+        targetRevision: dz4
+        path: monitoring
+        directory:
+          recurse: true
+          exclude: 'scrape/gateway/*'
+      destination:
+        server: 'https://exchange-prod-{{ .region }}.example'
+        namespace: monitoring
+---
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: telemetry-prod
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: [missingkey=error]
+  generators:
+    - list:
+        elements:
+          - {region: ap-northeast-1}
+          - {region: ap-southeast-1}
+          - {region: eu-central-1}
+          - {region: us-east-1}
+          - {region: sa-east-1}
+  syncPolicy:
+    preserveResourcesOnDeletion: true
+  template:
+    metadata:
+      name: 'telemetry-prod-{{ .region }}'
+    spec:
+      project: telemetry-prod
+      source:
+        repoURL: https://github.com/Victor3563/crypto-exchange.git
+        targetRevision: dz4
+        path: monitoring/scrape/gateway
+      destination:
+        server: 'https://exchange-prod-{{ .region }}.example'
+        namespace: istio-ingress

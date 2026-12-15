@@ -1,0 +1,24 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: exchange-workloads
+  namespace: monitoring
+  labels:
+    monitoring: exchange
+spec:
+  namespaceSelector:
+    matchNames: [exchange]
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: exchange
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: [trading, feed, read-api, wallet, identity]
+  podMetricsEndpoints:
+    - port: metrics
+      path: /metrics
+      interval: 15s
+    - port: http-envoy-prom
+      path: /stats/prometheus
+      interval: 15s
